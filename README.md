@@ -22,6 +22,10 @@ registry-tools/   validator, index builder, signer (used by the registry CI)
 fixtures/         fake build folders and test mod zips (no real game files)
 ```
 
+## Integrations
+
+- **Americas Launcher**: when it is installed, AVIary can read its settings (game folder, runner folders, language) and offer to use them, so you do not have to pick folders again. AVIary only reads them and never changes Americas Launcher's files.
+
 ## Disclaimer
 
 Not affiliated with Rockstar Games or Take-Two Interactive. Contains no game files. Use only your own legally obtained copy.

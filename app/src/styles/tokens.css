@@ -1,0 +1,50 @@
+/*
+ * AVIary design tokens, taken from the logo (app/src/assets/brand/logo.png).
+ * Contrast pairs are checked against WCAG AA; see app/src/assets/brand/brand.md.
+ */
+:root {
+  /* Logo colours */
+  --brand-night: #360251;      /* logo background */
+  --brand-magenta: #e804d7;    /* top of the gradient: decorative / large text only */
+  --brand-pink: #fc2fb1;       /* main accent, buttons */
+  --brand-coral: #fd715f;
+  --brand-orange: #fea13a;
+  --brand-sun: #fddd0f;        /* bottom of the gradient */
+  --brand-ink: #2a0040;        /* text on pink, yellow and light surfaces */
+  --brand-sunset: linear-gradient(180deg, #e804d7 0%, #fc2fb1 25%, #fd715f 50%, #fea13a 75%, #fddd0f 100%);
+
+  /* Semantic tokens: dark theme (default) */
+  --bg: var(--brand-night);
+  --surface: #4a1470;
+  --surface-raised: #5c1d88;
+  --border: #6e2c99;
+  --text: #fff4fb;
+  --text-muted: #d9c2e6;
+  --accent: var(--brand-pink);
+  --on-accent: var(--brand-ink);
+  --works: var(--brand-sun);   /* "Works with your game" badge */
+  --on-works: var(--brand-ink);
+  --warning: var(--brand-orange);
+  --danger: #ff6b6b;
+  --focus-ring: var(--brand-sun);
+
+  --font-sans: 'Inter Variable', system-ui, 'Segoe UI', sans-serif;
+  --font-size-body: 15px;      /* lay people: body text >= 14 px */
+  --radius: 12px;
+  --radius-small: 8px;
+  --space: 8px;
+}
+
+:root[data-theme='light'] {
+  --bg: #fff6e8;
+  --surface: #ffffff;
+  --surface-raised: #fbeef5;
+  --border: #e8cfe0;
+  --text: var(--brand-ink);
+  --text-muted: #5b3a70;
+  --accent: #b0127f;           /* pink darkened for AA on light backgrounds */
+  --on-accent: #ffffff;
+  --works: #7a1fa2;
+  --on-works: #ffffff;
+  --focus-ring: #7a1fa2;
+}
