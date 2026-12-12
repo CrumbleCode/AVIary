@@ -1,0 +1,38 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { UiError } from '../api'
+import { BirdError } from './Bird'
+
+/** What went wrong in one sentence, one button that fixes it, technical details behind a toggle. */
+export function ErrorBox({
+  error,
+  action,
+  actionLabel,
+  compact = false,
+}: {
+  error: UiError
+  action?: () => void
+  actionLabel?: string
+  compact?: boolean
+}) {
+  const { t } = useTranslation()
+  const [details, setDetails] = useState(false)
+  const message = t(`errors.${error.kind}`, { defaultValue: t('errors.other') })
+  return (
+    <div className={compact ? 'error-box compact' : 'error-box'} role="alert">
+      {!compact && <BirdError />}
+      <p className="error-message">{message}</p>
+      <div className="row">
+        {action && (
+          <button type="button" className="btn-primary" onClick={action}>
+            {actionLabel ?? t('common.tryAgain')}
+          </button>
+        )}
+        <button type="button" className="btn-link" onClick={() => setDetails((d) => !d)} aria-expanded={details}>
+          {details ? t('common.hideDetails') : t('common.showDetails')}
+        </button>
+      </div>
+      {details && <pre className="error-details">{error.detail}</pre>}
+    </div>
+  )
+}

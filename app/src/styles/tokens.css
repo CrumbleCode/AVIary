@@ -33,9 +33,11 @@
   --radius: 12px;
   --radius-small: 8px;
   --space: 8px;
+  color-scheme: dark;
 }
 
 :root[data-theme='light'] {
+  color-scheme: light;
   --bg: #fff6e8;
   --surface: #ffffff;
   --surface-raised: #fbeef5;
@@ -47,4 +49,6 @@
   --works: #7a1fa2;
   --on-works: #ffffff;
   --focus-ring: #7a1fa2;
+  --danger: #b42318;           /* AA on the light background */
+  --warning: #a14d00;
 }

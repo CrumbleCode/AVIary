@@ -783,7 +783,8 @@ fn scout(
             .flat_map(|r| r.assets.iter().map(|a| a.name.as_str()))
             .collect();
         let has_zip = assets.iter().any(|a| a.to_lowercase().ends_with(".zip"));
-        let exe_assets: Vec<&&str> = assets
+        // A set: the same installer is often attached to every release.
+        let exe_assets: BTreeSet<&&str> = assets
             .iter()
             .filter(|a| {
                 [".exe", ".scr", ".bat", ".msi"]

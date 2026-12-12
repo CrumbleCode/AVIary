@@ -6,7 +6,7 @@
   "identifier": "io.github.crumblecode.aviary",
   "build": {
     "frontendDist": "../dist",
-    "devUrl": "http://localhost:5173",
+    "devUrl": "http://127.0.0.1:5173",
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build"
   },
@@ -20,17 +20,20 @@
         "minWidth": 900,
         "minHeight": 600,
         "resizable": true,
-        "center": true
+        "center": true,
+        "backgroundColor": "#360251",
+        "dragDropEnabled": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: data: https://raw.githubusercontent.com https://avatars.githubusercontent.com; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; img-src 'self' asset: data: https://raw.githubusercontent.com https://avatars.githubusercontent.com https://user-images.githubusercontent.com https://github.com; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src ipc: http://ipc.localhost",
       "freezePrototype": true
     }
   },
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "publisher": "CrumbleCode",
     "category": "Utility",
     "shortDescription": "One-click mod manager",
@@ -46,8 +49,16 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["English", "Dutch"],
-        "displayLanguageSelector": false
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico"
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBCQjFFOEUxQTJCRjUzRDMKUldUVFU3K2k0ZWl4QysxTHRtblM1NHV3dlp5Q3RVQlMrS1Y5SUFvY2RvMjQzdjdLcW1OUEp6Z20K",
+      "endpoints": ["https://github.com/CrumbleCode/AVIary/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
     }
   }
 }

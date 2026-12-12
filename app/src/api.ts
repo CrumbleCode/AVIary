@@ -1,0 +1,273 @@
+// Typed wrappers around the Rust commands. Types mirror the serde shapes in aviary-core.
+import { invoke } from '@tauri-apps/api/core'
+
+export type Text = Record<string, string>
+export type Trust = 'checked' | 'signed' | 'unverified'
+export type BuildStatus = 'works' | 'untested' | 'broken'
+
+export interface BuildDef {
+  id: string
+  name: string
+  exe: string[]
+  mods_dirs: string[]
+  processes: string[]
+  exe_files?: boolean
+}
+
+export interface ModVersion {
+  version: string
+  released: string
+  asset: { url: string; sha256: string; size: number }
+  builds: Record<string, BuildStatus>
+  install: { from: string; to: string }[]
+  keep_on_update: string[]
+  reviewed?: { by: string; on: string; notes: string }
+  changelog?: Text
+  available?: boolean
+}
+
+export interface ModEntry {
+  id: string
+  name: string
+  author: string
+  homepage: string
+  license: string
+  kind: 'mod' | 'framework'
+  category: string[]
+  summary: Text
+  description: Text
+  how_to_use: Text
+  images: string[]
+  claims: { files: string[]; hotkeys: string[] }
+  requires: { id: string; min?: string }[]
+  conflicts: string[]
+  versions: ModVersion[]
+  downloads?: number
+  repo_created?: string
+}
+
+export interface CatalogMod {
+  key: string
+  source_id: string
+  source_name: string
+  trust: Trust
+  entry: ModEntry
+}
+
+export interface Catalog {
+  builds: BuildDef[]
+  mods: CatalogMod[]
+  problems: { source_id: string; source_name: string; kind: string; detail: string }[]
+  offline: boolean
+  generated: string | null
+}
+
+export interface Install {
+  id: string
+  build_id: string
+  exe: string
+  label: string
+  origin: 'scan' | 'americas_launcher' | 'manual'
+  mods_dir?: string
+  version?: string
+}
+
+export interface Boot {
+  version: string
+  first_run_done: boolean
+  language: string | null
+  theme: string
+  safety_notice_seen: boolean
+  installs: Install[]
+  active: string | null
+  americas_found: boolean
+  americas_choice: 'imported' | 'declined' | null
+  americas_launcher_exe: boolean
+}
+
+export interface Detected {
+  build_id: string
+  build_name: string
+  exe: string
+  label: string
+  has_mods_dir: boolean
+}
+
+export interface AlCandidate {
+  build_id: string
+  exe: string
+  label: string
+  mods_dir: string | null
+  version: string | null
+  preferred: boolean
+}
+
+export interface AlImport {
+  config_path: string
+  game_folder: string | null
+  language: string | null
+  candidates: AlCandidate[]
+}
+
+export interface InstalledMod {
+  key: string
+  id: string
+  name: string
+  source: string
+  version: string
+  enabled: boolean
+  kind: 'mod' | 'framework'
+  files: { path: string; sha256: string; size: number }[]
+  requires: string[]
+  installed_at: string
+  how_to_use: Text
+}
+
+export interface InstallState {
+  mods: Record<string, InstalledMod>
+  safe_mode: { ours: string[]; foreign: string[]; since: string } | null
+}
+
+export interface ForeignFile {
+  path: string
+  name: string
+  enabled: boolean
+  size: number
+}
+
+export interface Problem {
+  key: string
+  name: string
+  path: string
+  kind: 'missing' | 'changed'
+}
+
+export interface Installed {
+  state: InstallState
+  foreign: ForeignFile[]
+  repair: { recovery: string | null; problems: Problem[]; roots_missing: boolean }
+  build_id: string
+  build_name: string
+  mods_dir: string
+  can_play: boolean
+}
+
+export type Action = 'install' | 'update' | 'enable' | 'nothing'
+
+export interface PlannedMod {
+  key: string
+  name: string
+  version: string
+  action: Action
+  dependency: boolean
+  trust: Trust
+  kind: 'mod' | 'framework'
+}
+
+export type PlanWarning =
+  | { kind: 'untested'; key: string; name: string }
+  | { kind: 'unverified'; key: string; name: string; source: string }
+  | { kind: 'hotkey'; key: string; name: string; other: string; hotkey: string }
+  | { kind: 'foreign_file'; path: string }
+
+export interface InstallPlan {
+  steps: PlannedMod[]
+  conflicts: { new_key: string; new_name: string; other_key: string; other_name: string; path: string }[]
+  warnings: PlanWarning[]
+  blocked: string | null
+}
+
+export interface Report {
+  done: string[]
+  changed_files: string[]
+  backed_up: string[]
+  how_to_use: Record<string, Text>
+}
+
+export interface SourceView {
+  id: string
+  name: string
+  kind: 'official' | 'github' | 'registry' | 'registry_signed'
+  detail: string
+  enabled: boolean
+  removable: boolean
+}
+
+/** What a failed command returns. `kind` picks the message and button in the UI. */
+export interface UiError {
+  kind: string
+  detail: string
+}
+
+export function isUiError(e: unknown): e is UiError {
+  return typeof e === 'object' && e !== null && 'kind' in e && 'detail' in e
+}
+
+export function toUiError(e: unknown): UiError {
+  if (isUiError(e)) return e
+  return { kind: 'other', detail: String(e) }
+}
+
+export const api = {
+  bootstrap: () => invoke<Boot>('bootstrap'),
+  setPrefs: (prefs: {
+    language?: string | null
+    theme?: string
+    first_run_done?: boolean
+    safety_notice_seen?: boolean
+    americas_declined?: boolean
+  }) => invoke<Boot>('set_prefs', { prefs }),
+  americasPreview: () => invoke<AlImport | null>('americas_preview'),
+  americasImport: () => invoke<Boot>('americas_import'),
+  scan: () => invoke<Detected[]>('scan'),
+  scanStop: () => invoke<void>('scan_stop'),
+  resolveFolder: (path: string) => invoke<Detected[]>('resolve_folder', { path }),
+  addInstall: (detected: Detected, makeActive = true) => invoke<Boot>('add_install', { detected, makeActive }),
+  removeInstall: (id: string) => invoke<Boot>('remove_install', { id }),
+  setActive: (id: string) => invoke<Boot>('set_active', { id }),
+  catalog: (refresh = false) => invoke<Catalog>('catalog', { refresh }),
+  installed: () => invoke<Installed | null>('installed'),
+  planInstall: (key: string, version?: string) => invoke<InstallPlan>('plan_install', { key, version: version ?? null }),
+  apply: (steps: PlannedMod[], disableFirst: string[] = []) => invoke<Report>('apply', { steps, disableFirst }),
+  setEnabled: (key: string, enabled: boolean, cascade = false, disableFirst: string[] = []) =>
+    invoke<Report>('set_enabled', { key, enabled, cascade, disableFirst }),
+  updateMod: (key: string, version?: string) => invoke<Report>('update_mod', { key, version: version ?? null }),
+  previousVersion: (key: string) => invoke<string | null>('previous_version', { key }),
+  uninstall: (key: string, cascade = false) => invoke<Report>('uninstall', { key, cascade }),
+  setForeignEnabled: (path: string, enabled: boolean) => invoke<void>('set_foreign_enabled', { path, enabled }),
+  safeMode: (on: boolean) => invoke<void>('safe_mode', { on }),
+  fix: (key: string) => invoke<Report>('fix', { key }),
+  play: () => invoke<boolean>('play'),
+  openModsFolder: () => invoke<void>('open_mods_folder'),
+  openLink: (url: string) => invoke<void>('open_link', { url }),
+  sources: () => invoke<SourceView[]>('sources'),
+  addSource: (url: string, publicKey?: string) => invoke<SourceView[]>('add_source', { url, publicKey: publicKey ?? null }),
+  setSource: (id: string, enabled: boolean | null, remove = false) => invoke<SourceView[]>('set_source', { id, enabled, remove }),
+  storage: () => invoke<{ library_bytes: number }>('storage'),
+  cleanUp: () => invoke<{ library_bytes: number }>('clean_up'),
+  diagnostics: () => invoke<string>('diagnostics'),
+}
+
+/** Text in the current language, falling back to English. */
+export function tr(text: Text | undefined, lang: string): string {
+  if (!text) return ''
+  return text[lang] ?? text.en ?? Object.values(text)[0] ?? ''
+}
+
+export function compareVersions(a: string, b: string): number {
+  const parse = (s: string) => s.replace(/^v/, '').split(/[.+-]/).map((p) => (/^\d+$/.test(p) ? Number(p) : p))
+  const x = parse(a)
+  const y = parse(b)
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const p = x[i] ?? 0
+    const q = y[i] ?? 0
+    if (p === q) continue
+    if (typeof p === 'number' && typeof q === 'number') return p - q
+    return String(p).localeCompare(String(q))
+  }
+  return 0
+}
+
+export function latestVersion(entry: ModEntry): ModVersion | undefined {
+  return entry.versions.filter((v) => v.available !== false).sort((a, b) => compareVersions(b.version, a.version))[0]
+}

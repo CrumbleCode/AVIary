@@ -204,8 +204,10 @@ pub fn load(
         Some(u) => vec![u.clone()],
         None => OFFICIAL_INDEX_URLS.iter().map(|s| s.to_string()).collect(),
     };
+    // Tests and local development may pin another key; release builds always use the official one.
     let official_key = std::env::var("AVIARY_OFFICIAL_KEY")
         .ok()
+        .filter(|_| cfg!(debug_assertions))
         .unwrap_or_else(|| crypto::OFFICIAL_PUBLIC_KEY.to_string());
     match load_index(
         http,
