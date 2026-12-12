@@ -91,7 +91,9 @@ pub fn plan(rules: &[InstallRule], entries: &[Entry]) -> Result<Vec<Placement>> 
             let m = matcher(&pattern)?;
             let base = glob_base(&pattern).to_lowercase();
             for e in entries {
-                if !m.is_match(&e.path) {
+                // A folder often carries the author's own helper scripts (an updater, an
+                // installer). A glob never places those; naming one directly is still an error.
+                if !m.is_match(&e.path) || is_executable(&e.path) {
                     continue;
                 }
                 let lower = e.path.to_lowercase();
@@ -214,6 +216,21 @@ mod tests {
         assert!(plan(&[r("x.dll", "{exe}/../x.dll")], &[e("x.dll")]).is_err());
         assert!(plan(&[r("../x.dll", "{exe}/x.dll")], &[e("x.dll")]).is_err());
         assert!(plan(&[r("mods/**", "{mods}/file.dll")], &[e("mods/a.dll")]).is_err());
+    }
+
+    #[test]
+    fn globs_skip_programs_but_named_programs_fail() {
+        let entries = [
+            e("mods/Kerosene/menu.ini"),
+            e("mods/Kerosene/update.bat"),
+            e("mods/Kerosene/updater/install.bat"),
+        ];
+        let p = plan(&[r("mods/Kerosene/**", "{mods}/Kerosene/")], &entries).unwrap();
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].to.to_string(), "{mods}/Kerosene/menu.ini");
+        // a glob that only finds programs places nothing, which is an error
+        assert!(plan(&[r("tools/**", "{exe}/")], &[e("tools/a.ps1")]).is_err());
+        assert!(plan(&[r("mods/Kerosene/update.bat", "{mods}/")], &entries).is_err());
     }
 
     #[test]
