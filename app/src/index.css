@@ -100,7 +100,6 @@ h3 { font-size: 16px; font-weight: 650; margin: 0; }
 .app { display: grid; grid-template-rows: var(--titlebar) 1fr; height: 100%; }
 .titlebar { display: flex; align-items: center; height: var(--titlebar); background: var(--bg); border-bottom: 1px solid var(--border); position: relative; z-index: 20; }
 .titlebar-brand { display: flex; align-items: center; gap: 10px; padding: 0 16px; font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: -0.01em; pointer-events: none; }
-.brand-dot { width: 20px; height: 20px; border-radius: 6px; background: var(--accent); box-shadow: 0 0 16px var(--accent-glow); display: grid; place-items: center; color: var(--on-accent); }
 .titlebar-drag { flex: 1; align-self: stretch; }
 .titlebar-search { width: min(440px, 40vw); }
 .titlebar-search .search { min-height: 30px; border-radius: 8px; background: var(--surface-1); font-size: 13px; }
@@ -262,7 +261,7 @@ button.mod-row-main:hover:not(:disabled) strong { color: var(--accent-text); }
 .ambient::before, .ambient::after { content: ''; position: absolute; border-radius: 50%; filter: blur(110px); }
 .ambient::before { width: 640px; height: 640px; left: -160px; top: -220px; background: var(--accent-glow); opacity: 0.5; }
 .ambient::after { width: 520px; height: 520px; right: -160px; bottom: -200px; background: rgb(92 184 255 / 0.14); }
-.wizard-brand { font-size: 44px; }
+.wizard-brand { width: min(380px, 70vw); height: auto; filter: drop-shadow(0 10px 40px rgb(255 106 77 / 0.25)); }
 .steps { display: flex; gap: 6px; }
 .steps span { width: 28px; height: 4px; border-radius: 2px; background: var(--surface-3); transition: background 0.3s; }
 .steps span.on { background: var(--accent); }
@@ -321,3 +320,6 @@ button.choice:hover .choice-cta { color: var(--accent-text); }
 .mod-banner .art-glyph { display: none; }
 .mod-banner .art-glow { width: 50%; opacity: 0.45; }
 .row-thumb .art-glow { width: 90%; filter: blur(12px); opacity: 0.5; }
+.brand-mark { display: block; width: auto; }
+.titlebar-wordmark { height: 16px; width: auto; display: block; }
+.about-logo { width: 200px; height: auto; display: block; margin: 6px 0 10px; }

@@ -8,6 +8,7 @@ import { Loading, SuccessIcon } from '../components/Visuals'
 import { ErrorBox } from '../components/ErrorBox'
 import { keys } from '../hooks/data'
 import { useFolderDrop } from '../hooks/drop'
+import wordmark from '../assets/brand/wordmark.png'
 import { ChevronRight, FolderSearch, Gamepad2, ScanSearch } from 'lucide-react'
 
 type Stage = 'welcome' | 'americas' | 'choose' | 'pick' | 'done'
@@ -109,9 +110,7 @@ export function Wizard({ boot, onDone, addOnly = false }: { boot: Boot; onDone: 
     <main className="wizard">
       <div className="ambient" aria-hidden="true" />
       {!addOnly && (
-        <div className="wordmark wizard-brand">
-          AV<em>I</em>ary
-        </div>
+        <img src={wordmark} alt="AVIary" className="wizard-brand" />
       )}
       {!addOnly && (
         <div className="steps" aria-hidden="true">

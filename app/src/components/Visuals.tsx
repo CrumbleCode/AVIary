@@ -1,4 +1,5 @@
-import { AlertTriangle, Check, PackageOpen, Swords, Zap } from 'lucide-react'
+import { AlertTriangle, Check, PackageOpen, Swords } from 'lucide-react'
+import mark from '../assets/brand/mark.png'
 
 export function Loading({ label }: { label: string }) {
   return (
@@ -41,12 +42,9 @@ export function ErrorIcon() {
   )
 }
 
-export function BrandMark({ size = 20 }: { size?: number }) {
-  return (
-    <span className="brand-dot" style={{ width: size, height: size }} aria-hidden="true">
-      <Zap size={size * 0.62} strokeWidth={2.75} />
-    </span>
-  )
+/** The square mark: the logo's "a" with the bird. */
+export function BrandMark({ size = 22 }: { size?: number }) {
+  return <img src={mark} alt="" aria-hidden="true" className="brand-mark" style={{ height: size }} />
 }
 
 /** Second glow colours for generated artwork; the first is always the accent. */

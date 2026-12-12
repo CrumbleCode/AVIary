@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { api, toUiError, type Boot, type SourceView, type UiError } from '../api'
+import wordmark from '../assets/brand/wordmark.png'
 import { ErrorBox } from '../components/ErrorBox'
 import { Toggle } from '../components/Toggle'
 import { Dialog } from '../components/Dialog'
@@ -148,7 +149,7 @@ export function Settings({ boot, onAddGame }: { boot: Boot; onAddGame: () => voi
 
       <section className="panel about">
         <h2>{t('settings.about')}</h2>
-        <p className="wordmark" style={{ fontSize: 28, margin: "4px 0" }}>AVIary</p>
+        <img src={wordmark} alt="AVIary" className="about-logo" />
         <p>AVIary {boot.version}</p>
         <p>{t('settings.openSource')}</p>
         <p className="disclaimer">{t('settings.disclaimer')}</p>

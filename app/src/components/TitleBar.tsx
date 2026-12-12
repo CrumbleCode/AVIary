@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Copy, Minus, Square, X } from 'lucide-react'
 import { BrandMark } from './Visuals'
+import wordmark from '../assets/brand/wordmark.png'
 
 /** Our own window frame: brand, a drag area, optional centre content (search) and window buttons. */
 export function TitleBar({ children }: { children?: ReactNode }) {
@@ -19,8 +20,8 @@ export function TitleBar({ children }: { children?: ReactNode }) {
   return (
     <header className="titlebar" data-tauri-drag-region onDoubleClick={(e) => e.target === e.currentTarget && void win.toggleMaximize()}>
       <div className="titlebar-brand">
-        <BrandMark />
-        <span className="wordmark">AVIary</span>
+        <BrandMark size={22} />
+        <img src={wordmark} alt="AVIary" className="titlebar-wordmark" />
       </div>
       <div className="titlebar-drag" data-tauri-drag-region />
       {children && <div className="titlebar-search">{children}</div>}

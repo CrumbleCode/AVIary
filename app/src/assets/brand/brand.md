@@ -1,8 +1,20 @@
 # AVIary house style (2026-12-12)
 
-The owner asked for a full redesign: modern, gaming, no dated gradients. The old sunset logo
-(`logo.png`, `logo-1200.png`) is no longer used in the UI; the owner will draw a new logo on this
-style. Until then the UI uses a text wordmark (Space Grotesk, bold) and a small coral mark.
+The owner asked for a full redesign: modern, gaming, no dated gradients. The owner then drew the
+logo on this style.
+
+## Logo files
+
+| File | What | Where it is used |
+| --- | --- | --- |
+| `logo.png` | Master artwork from the owner (wordmark on dark, 2172×724) | source only; do not edit |
+| `wordmark.png` | Wordmark cut out on transparent, trimmed | title bar, welcome screen, About |
+| `mark.png` | Square mark: the second "a" with the bird, transparent | title bar icon, small brand spots |
+| `icon-source.png` | 1024 px app icon: the mark on a `#0A0C11` rounded tile | `npx tauri icon` → `src-tauri/icons`, favicon |
+
+The sunset gradient lives only inside the logo; the UI itself stays one coral accent.
+The second "a" of the master has a sliver of its counter showing on the bird's back; in
+`mark.png` that spot is filled so the bird reads cleanly at small sizes.
 
 ## Colours
 
@@ -29,7 +41,8 @@ areas and the Play button, never as a rainbow gradient.
 Radius 10 / 14 / 20 px; 1 px borders at 7–13 % white; cards lift 3 px on hover; 150–200 ms
 ease-out transitions; everything respects "reduce motion".
 
-## For the logo
+## Using the logo
 
-Works best as a simple mark that reads at 16 px in the title bar, in coral `#FF6A4D` on `#0A0C11`,
-plus a white version. The app icon should come from the same mark.
+Keep it on the dark background (`#0A0C11` or darker); give it room of at least the height of the
+"a" on every side; never recolour, outline or stretch it. Below 24 px use the mark, not the
+wordmark.
