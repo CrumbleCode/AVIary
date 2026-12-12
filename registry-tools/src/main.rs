@@ -39,6 +39,18 @@ enum Cmd {
         #[arg(long)]
         community: bool,
     },
+    /// Fill in screenshots from each mod's GitHub README (entries without images only, unless
+    /// --force). Badges, logos and icons are skipped.
+    Images {
+        #[arg(default_value = ".")]
+        registry: PathBuf,
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long)]
+        force: bool,
+        #[arg(long, default_value_t = 4)]
+        max: usize,
+    },
     /// Add other GitHub releases of listed mods as extra versions, when the newest listed
     /// version's rules fit them unchanged. Downloads each to check it.
     Versions {
@@ -147,6 +159,12 @@ fn run(cli: Cli) -> Res<()> {
             community,
         } => validate_cmd(&registry, download, &only, community),
         Cmd::Versions { registry, id, max } => versions_cmd(&registry, id.as_deref(), max),
+        Cmd::Images {
+            registry,
+            id,
+            force,
+            max,
+        } => images_cmd(&registry, id.as_deref(), force, max),
         Cmd::BuildIndex {
             registry,
             out,
@@ -219,6 +237,145 @@ fn run(cli: Cli) -> Res<()> {
             None => watch(&registry),
         },
     }
+}
+
+/// Image links in a README (markdown and <img>), made absolute.
+fn readme_images(md: &str, owner: &str, repo: &str, branch: &str) -> Vec<String> {
+    let mut found: Vec<String> = vec![];
+    let bytes = md.as_bytes();
+    let mut push = |raw: &str| {
+        let u = raw.trim().trim_matches(|c| c == '<' || c == '>');
+        let u = u.split_whitespace().next().unwrap_or_default();
+        if u.is_empty() {
+            return;
+        }
+        let abs = if u.starts_with("https://") {
+            u.replace(
+                &format!("https://github.com/{owner}/{repo}/blob/"),
+                &format!("https://raw.githubusercontent.com/{owner}/{repo}/"),
+            )
+            .replace("?raw=true", "")
+        } else if u.starts_with("http") || u.starts_with("data:") || u.starts_with('#') {
+            return;
+        } else {
+            format!(
+                "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{}",
+                u.trim_start_matches("./").trim_start_matches('/')
+            )
+        };
+        if !found.contains(&abs) {
+            found.push(abs);
+        }
+    };
+    // ![alt](url)
+    let mut i = 0;
+    while let Some(p) = md[i..].find("](") {
+        let start = i + p + 2;
+        let is_img = md[..i + p]
+            .rfind("![")
+            .is_some_and(|b| !md[b..i + p].contains('\n'));
+        if let Some(end) = md[start..].find(')') {
+            if is_img {
+                push(&md[start..start + end]);
+            }
+            i = start + end;
+        } else {
+            break;
+        }
+    }
+    // <img src="url">
+    let lower = md.to_lowercase();
+    let mut j = 0;
+    while let Some(p) = lower[j..].find("<img") {
+        let tag_start = j + p;
+        let tag_end = lower[tag_start..]
+            .find('>')
+            .map_or(md.len(), |e| tag_start + e);
+        let tag = &md[tag_start..tag_end];
+        if let Some(s) = tag.find("src=") {
+            let rest = &tag[s + 4..];
+            let q = rest.chars().next().unwrap_or('"');
+            let val: String = rest[q.len_utf8()..]
+                .chars()
+                .take_while(|c| *c != q)
+                .collect();
+            push(&val);
+        }
+        j = tag_end.min(bytes.len());
+        if j >= md.len() {
+            break;
+        }
+    }
+    found
+        .into_iter()
+        .filter(|u| {
+            let l = u.to_lowercase();
+            let path = l.split('?').next().unwrap_or_default();
+            let picture = [".png", ".jpg", ".jpeg", ".webp", ".gif"]
+                .iter()
+                .any(|e| path.ends_with(e))
+                || l.starts_with("https://user-images.githubusercontent.com/");
+            let junk = [
+                "badge", "shields", "logo", "icon", "banner", "avatar", "favicon", "button",
+                "sponsor", "kofi", "ko-fi", "paypal", "discord",
+            ]
+            .iter()
+            .any(|w| path.rsplit('/').next().unwrap_or_default().contains(w));
+            picture && !junk && validate::IMAGE_HOSTS.iter().any(|h| u.starts_with(h))
+        })
+        .collect()
+}
+
+/// See `Cmd::Images`.
+fn images_cmd(dir: &Path, only: Option<&str>, force: bool, max: usize) -> Res<()> {
+    #[derive(Deserialize)]
+    struct Repo {
+        default_branch: String,
+    }
+    let reg = load_registry(dir)?;
+    let http = Net::new().map_err(err)?;
+    for (path, m) in &reg.mods {
+        if only.is_some_and(|o| o != m.id) || (!force && !m.images.is_empty()) {
+            continue;
+        }
+        let Some((owner, repo)) = github_owner_repo(&m.homepage) else {
+            continue;
+        };
+        let info: Repo = match gh_json(
+            &http,
+            &format!("https://api.github.com/repos/{owner}/{repo}"),
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                println!("{}: {e}", m.id);
+                continue;
+            }
+        };
+        let md = match gh_get(
+            &http,
+            &format!("https://api.github.com/repos/{owner}/{repo}/readme"),
+            Some("application/vnd.github.raw"),
+        ) {
+            Ok(b) => String::from_utf8_lossy(&b).to_string(),
+            Err(_) => continue,
+        };
+        let mut imgs = readme_images(&md, &owner, &repo, &info.default_branch);
+        // Only links that answer with an image.
+        imgs.retain(|u| {
+            http.get(u, &[], None)
+                .is_ok_and(|f| matches!(f, Fetched::Body { ref bytes, .. } if bytes.len() > 2000))
+        });
+        imgs.truncate(max);
+        if imgs.is_empty() {
+            println!("{}: no screenshots", m.id);
+            continue;
+        }
+        let mut e = m.clone();
+        e.images = imgs;
+        fs::write(path, serde_json::to_string_pretty(&e).map_err(err)? + "\n").map_err(err)?;
+        println!("{}: {} image(s)", m.id, e.images.len());
+    }
+    Ok(())
 }
 
 /// See `Cmd::Versions`.

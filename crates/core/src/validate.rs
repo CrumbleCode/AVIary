@@ -109,8 +109,10 @@ pub fn check_entry(m: &ModEntry, known_builds: &[String], file_stem: Option<&str
         p.push("summary needs English text ('en')".into());
     }
     for img in &m.images {
-        if !img.starts_with("https://") {
-            p.push(format!("image '{img}' must be an https link"));
+        if !IMAGE_HOSTS.iter().any(|h| img.starts_with(h)) {
+            p.push(format!(
+                "image '{img}' must be on raw.githubusercontent.com (a file in the repository)"
+            ));
         }
     }
     for c in &m.claims.files {
@@ -229,6 +231,12 @@ pub fn check_entry(m: &ModEntry, known_builds: &[String], file_stem: Option<&str
     }
     p
 }
+
+/// Where images may come from: the hosts the app's content policy lets it load.
+pub const IMAGE_HOSTS: &[&str] = &[
+    "https://raw.githubusercontent.com/",
+    "https://user-images.githubusercontent.com/",
+];
 
 /// Extra rules for entries a mod author submits (not a curator): files only, all of them
 /// switchable. No programs, launch buttons, own installers or ini changes.

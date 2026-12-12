@@ -123,7 +123,8 @@
     "programNote": "Once installed you can open {{programs}} here with one click.",
     "newest": "newest",
     "installVersion": "Install {{version}}",
-    "switchVersion": "Switch to {{version}}"
+    "switchVersion": "Switch to {{version}}",
+    "enlarge": "Show larger"
   },
   "mymods": {
     "title": "My mods",

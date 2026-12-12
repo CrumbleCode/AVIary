@@ -35,6 +35,7 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
   const flow = useFlow()
   const mod = catalog.data?.mods.find((m) => m.key === modKey)
   const [picked, setPicked] = useState<string | null>(null)
+  const [big, setBig] = useState<string | null>(null)
   const back = (
     <button type="button" className="back" onClick={onBack}>
       <ArrowLeft size={16} />
@@ -172,14 +173,21 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
             </h2>
             <p>{needs.length ? needs.join(', ') : t('mod.needsNothing')}</p>
           </section>
-          {e.images.length > 1 && (
+          {e.images.length > 0 && (
             <section className="panel">
               <div className="gallery">
-                {e.images.slice(1).map((src) => (
-                  <img key={src} src={src} alt="" loading="lazy" />
+                {e.images.map((src) => (
+                  <button key={src} type="button" className="gallery-item" onClick={() => setBig(src)} aria-label={t('mod.enlarge')}>
+                    <img src={src} alt="" loading="lazy" />
+                  </button>
                 ))}
               </div>
             </section>
+          )}
+          {big && (
+            <div className="lightbox" role="dialog" aria-modal="true" onClick={() => setBig(null)} onKeyDown={(ev) => ev.key === 'Escape' && setBig(null)} tabIndex={-1} ref={(el) => el?.focus()}>
+              <img src={big} alt="" />
+            </div>
           )}
           {v?.changelog && tr(v.changelog, lang) && (
             <section className="panel">

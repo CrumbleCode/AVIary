@@ -4,8 +4,6 @@ A friendly mod manager for Windows: browse mods, install them with one click, sw
 
 aVIary reads a curated, signed list of mods ([aVIary-registry](https://github.com/crumblecode/aVIary-registry)). Mods stay hosted by their own authors on GitHub; every download is pinned by SHA-256. aVIary never contains or downloads game files, builds or runners, and never runs the scripts that come with a mod. A mod's own program (such as a co-op launcher) starts only when you press its button, and a mod's own installer only when you install or remove that mod; both only if they are still the exact file that was checked.
 
-> **Status:** early development. Not ready for use yet.
-
 ## Stack
 
 - [Tauri 2](https://tauri.app) desktop shell (Rust backend, WebView2)
