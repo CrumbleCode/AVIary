@@ -1,0 +1,27 @@
+# AVIary
+
+A friendly mod manager for Windows: browse mods, install them with one click, switch them on and off, update and remove them cleanly. No folders, no READMEs, no DLLs to understand.
+
+AVIary reads a curated, signed list of mods ([AVIary-registry](https://github.com/crumblecode/AVIary-registry)). Mods stay hosted by their own authors on GitHub; every download is pinned by SHA-256. AVIary never contains or downloads game files, builds or runners, and never runs scripts or programs that come with a mod.
+
+> **Status:** early development. Not ready for use yet.
+
+## Stack
+
+- [Tauri 2](https://tauri.app) desktop shell (Rust backend, WebView2)
+- React + TypeScript + Vite frontend
+- Rust workspace: `crates/core` (engine), `crates/cli` (`aviary-cli`), `registry-tools`
+
+## Layout
+
+```
+crates/core/      engine: registry, detection, download, verification, deploy, state
+crates/cli/       aviary-cli: every core function on the command line
+app/              Tauri 2 app (src-tauri = thin layer over core, src = React UI)
+registry-tools/   validator, index builder, signer (used by the registry CI)
+fixtures/         fake build folders and test mod zips (no real game files)
+```
+
+## Disclaimer
+
+Not affiliated with Rockstar Games or Take-Two Interactive. Contains no game files. Use only your own legally obtained copy.

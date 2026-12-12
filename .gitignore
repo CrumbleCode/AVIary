@@ -1,0 +1,22 @@
+# Rust
+/target/
+**/target/
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+# Tauri
+app/src-tauri/gen/schemas/
+# Secrets: signing keys never go in the repo
+*.key
+*.key.pub.local
+.env
+.env.*
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+# Logs
+*.log
