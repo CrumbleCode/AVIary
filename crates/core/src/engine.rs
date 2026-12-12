@@ -8,12 +8,13 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Catalog, CatalogMod, Trust};
+use crate::compat::Fit;
 use crate::config::Install;
 use crate::crypto::sha256_file;
 use crate::error::{Error, Result};
 use crate::guess::{PROXY_NAMES, guess};
 use crate::library::{self, Item};
-use crate::model::{BuildDef, BuildStatus, ModKind, ModVersion, compare_versions, localized};
+use crate::model::{BuildDef, ModKind, ModVersion, compare_versions, localized};
 use crate::net::{Http, Progress};
 use crate::paths::{DataDirs, RootToken, Roots, TokenPath};
 use crate::rules::{self, Placement};
@@ -103,6 +104,18 @@ pub enum PlanWarning {
     Untested {
         key: String,
         name: String,
+    },
+    /// Works on a build of the same family (`via`), not confirmed on this one.
+    Likely {
+        key: String,
+        name: String,
+        via: String,
+    },
+    /// Made for builds of another family; may still work.
+    MadeFor {
+        key: String,
+        name: String,
+        builds: Vec<String>,
     },
     Unverified {
         key: String,
@@ -371,27 +384,40 @@ impl Engine {
                 Error::NotFound(format!("{} has no downloadable version", cm.key))
             })?,
         };
-        let status = v.status_for(&t.build.id);
-        if status == BuildStatus::Broken && plan.blocked.is_none() {
-            plan.blocked = Some(format!(
-                "{} does not work with {}",
-                cm.entry.name, t.build.name
-            ));
-        }
-        if !t.build.exe_files
-            && v.install.iter().any(|r| r.to.starts_with("{exe}"))
-            && plan.blocked.is_none()
-        {
-            plan.blocked = Some(format!(
-                "{} needs files beside the game, which is not possible with {}",
-                cm.entry.name, t.build.name
-            ));
-        }
-        if status == BuildStatus::Untested && cm.trust != Trust::Unverified {
-            plan.warnings.push(PlanWarning::Untested {
+        let checked = cm.trust != Trust::Unverified;
+        match crate::compat::fit_version(v, t.build, &catalog.builds) {
+            Fit::Works => {}
+            Fit::Broken => {
+                if plan.blocked.is_none() {
+                    plan.blocked = Some(format!(
+                        "{} does not work with {}",
+                        cm.entry.name, t.build.name
+                    ));
+                }
+            }
+            Fit::Impossible { .. } => {
+                if plan.blocked.is_none() {
+                    plan.blocked = Some(format!(
+                        "{} needs files beside the game, which is not possible with {}",
+                        cm.entry.name, t.build.name
+                    ));
+                }
+            }
+            Fit::Likely { via } if checked => plan.warnings.push(PlanWarning::Likely {
                 key: cm.key.clone(),
                 name: cm.entry.name.clone(),
-            });
+                via,
+            }),
+            Fit::MadeFor { builds } if checked => plan.warnings.push(PlanWarning::MadeFor {
+                key: cm.key.clone(),
+                name: cm.entry.name.clone(),
+                builds,
+            }),
+            Fit::Untested if checked => plan.warnings.push(PlanWarning::Untested {
+                key: cm.key.clone(),
+                name: cm.entry.name.clone(),
+            }),
+            _ => {}
         }
         if cm.trust == Trust::Unverified {
             plan.warnings.push(PlanWarning::Unverified {

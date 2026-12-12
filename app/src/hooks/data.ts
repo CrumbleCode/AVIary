@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { api, latestVersion, compareVersions, type Catalog, type CatalogMod, type Installed } from '../api'
+import { api, latestVersion, compareVersions, type Catalog, type CatalogMod, type Installed, type Fit } from '../api'
 
 export const keys = {
   boot: ['boot'] as const,
@@ -45,11 +45,14 @@ export function modStatus(mod: CatalogMod, installed: Installed | null | undefin
   return 'installed'
 }
 
-/** Whether a mod works with the build, is untested, or is broken there. */
-export function buildStatus(mod: CatalogMod, buildId: string | undefined): 'works' | 'untested' | 'broken' {
-  const v = latestVersion(mod.entry)
-  if (!v || !buildId) return 'untested'
-  return v.builds[buildId] ?? 'untested'
+/** How well a mod fits the build, as the engine judged it (family members count, helpers too). */
+export function modFit(mod: CatalogMod, buildId: string | undefined): Fit {
+  return (buildId && mod.fit?.[buildId]) || { fit: 'untested' }
+}
+
+/** A mod that cannot be installed on this build, or is known not to work there. */
+export function unavailable(f: Fit): boolean {
+  return f.fit === 'broken' || f.fit === 'impossible'
 }
 
 export function buildName(catalog: Catalog | undefined, id: string | undefined): string {

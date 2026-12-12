@@ -74,7 +74,10 @@
     "by": "door {{author}}",
     "featured": "Uitgelicht",
     "allMods": "Alle mods",
-    "view": "Bekijken"
+    "view": "Bekijken",
+    "showUnavailable_one": "Toon {{count}} mod die niet werkt met {{build}}",
+    "showUnavailable_other": "Toon {{count}} mods die niet werken met {{build}}",
+    "hideUnavailable": "Verberg mods die niet werken met {{build}}"
   },
   "categories": {
     "all": "Alles",
@@ -109,7 +112,8 @@
     "factUpdated": "Bijgewerkt",
     "factSince": "Op GitHub sinds",
     "factLicense": "Licentie",
-    "factDownloads": "Downloads"
+    "factDownloads": "Downloads",
+    "inOfficialList": "In de aVIary-lijst: open source, de download is bestand per bestand nagekeken en bevat geen installers of spelbestanden. Nog niet in het spel geprobeerd."
   },
   "mymods": {
     "title": "Mijn mods",
@@ -201,7 +205,9 @@
     "safeModeDone": "Alle mods staan uit. Start je spel zoals je gewend bent.",
     "restored": "{{mod}} staat terug op versie {{version}}",
     "updated": "{{mod}} is bijgewerkt",
-    "gameOpenTitle": "Sluit eerst je spel"
+    "gameOpenTitle": "Sluit eerst je spel",
+    "likelyText": "{{mod}} werkt met {{via}}. Jouw spel is uit dezelfde familie, dus het zou ook moeten werken.",
+    "madeForText": "{{mod}} is gemaakt voor {{builds}}. Misschien werkt hij met jouw spel, maar niemand heeft het al geprobeerd."
   },
   "errors": {
     "game_running": "Je spel staat nog open. Sluit het eerst, dan gaan we verder.",
@@ -230,5 +236,17 @@
     "installing": "Installeren… aVIary start vanzelf opnieuw.",
     "failed": "De update kon niet worden geïnstalleerd. Controleer je internet en probeer opnieuw.",
     "auto": "zoekt zelf naar nieuwe versies"
+  },
+  "fit": {
+    "works": "Werkt met {{build}}",
+    "likely": "Zou moeten werken · getest op {{via}}",
+    "likelyHelp": "Getest op {{via}}. {{build}} is uit dezelfde familie, dus het zou daar ook moeten werken.",
+    "untested": "Nog niet getest met {{build}}",
+    "madeFor": "Gemaakt voor {{builds}}",
+    "broken": "Werkt niet met {{build}}",
+    "impossible": "Kan niet met {{build}}",
+    "impossibleHelp": "Deze mod (of een hulpprogramma dat hij nodig heeft) moet naast het spelprogramma staan. {{build}} houdt dat programma in de spelmap, en daar verandert aVIary nooit iets.",
+    "untestedHelp": "Niemand heeft deze mod al bevestigd op {{build}} of een build uit dezelfde familie.",
+    "madeForHelp": "Gemaakt en getest voor {{builds}}, die mods anders laden dan {{build}}. Misschien werkt hij toch."
   }
 }

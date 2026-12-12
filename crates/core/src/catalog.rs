@@ -6,10 +6,12 @@
 //! - **github**: a mod author's repo the user added; aVIary follows its releases. Not checked by anyone,
 //!   so the UI shows a clear warning and install rules are guessed from the zip.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::compat::{self, Fit};
 use crate::config::{AppConfig, SourceConfig, SourceKind};
 use crate::crypto;
 use crate::error::{Error, Result};
@@ -43,6 +45,9 @@ pub struct CatalogMod {
     pub source_name: String,
     pub trust: Trust,
     pub entry: ModEntry,
+    /// How well the latest version fits each known build (filled in by `load`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fit: BTreeMap<String, Fit>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -234,6 +239,7 @@ pub fn load(
                     source_name: "aVIary".into(),
                     trust: Trust::Checked,
                     entry: m,
+                    fit: BTreeMap::new(),
                 });
             }
         }
@@ -249,13 +255,31 @@ pub fn load(
             Err(e) => cat.problems.push(problem(&s.id, &s.name, &e)),
         }
     }
+    let fits: Vec<BTreeMap<String, Fit>> = cat
+        .mods
+        .iter()
+        .map(|m| {
+            cat.builds
+                .iter()
+                .map(|b| (b.id.clone(), compat::fit(&cat, m, b)))
+                .collect()
+        })
+        .collect();
+    for (m, f) in cat.mods.iter_mut().zip(fits) {
+        m.fit = f;
+    }
     cat
 }
 
 fn merge_builds(builds: &mut Vec<BuildDef>, newer: Vec<BuildDef>) {
     for b in newer {
         if let Some(existing) = builds.iter_mut().find(|x| x.id == b.id) {
-            *existing = b;
+            // An older list may not know a build's family yet; keep the one we have.
+            let family = existing.family.take();
+            *existing = BuildDef {
+                family: b.family.clone().or(family),
+                ..b
+            };
         } else {
             builds.push(b);
         }
@@ -300,6 +324,7 @@ fn load_source(
                     source_name: s.name.clone(),
                     trust,
                     entry: m,
+                    fit: BTreeMap::new(),
                 })
                 .collect())
         }
@@ -307,6 +332,7 @@ fn load_source(
             let entry = github_entry(http, dirs, &s.id, owner, repo, preferred_build)?;
             Ok(vec![CatalogMod {
                 key: key_for(&s.id, &entry.id),
+                fit: BTreeMap::new(),
                 source_id: s.id.clone(),
                 source_name: s.name.clone(),
                 trust: Trust::Unverified,

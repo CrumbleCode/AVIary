@@ -46,12 +46,23 @@ export interface ModEntry {
   repo_created?: string
 }
 
+/** How well a mod fits a build (computed by the engine, including the helpers it needs). */
+export type Fit =
+  | { fit: 'works' }
+  | { fit: 'likely'; via: string }
+  | { fit: 'untested' }
+  | { fit: 'made_for'; builds: string[] }
+  | { fit: 'broken' }
+  | { fit: 'impossible'; reason: 'exe_files' }
+
 export interface CatalogMod {
   key: string
   source_id: string
   source_name: string
   trust: Trust
   entry: ModEntry
+  /** Per build id. */
+  fit?: Record<string, Fit>
 }
 
 export interface Catalog {
@@ -166,6 +177,8 @@ export interface PlannedMod {
 
 export type PlanWarning =
   | { kind: 'untested'; key: string; name: string }
+  | { kind: 'likely'; key: string; name: string; via: string }
+  | { kind: 'made_for'; key: string; name: string; builds: string[] }
   | { kind: 'unverified'; key: string; name: string; source: string }
   | { kind: 'hotkey'; key: string; name: string; other: string; hotkey: string }
   | { kind: 'foreign_file'; path: string }

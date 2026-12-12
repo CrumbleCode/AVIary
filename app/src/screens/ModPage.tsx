@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, BookOpen, Download, ExternalLink, History, Puzzle, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import { api, latestVersion, tr } from '../api'
-import { buildName, buildStatus, modStatus, useCatalog, useInstalled } from '../hooks/data'
+import { buildName, modFit, modStatus, useCatalog, useInstalled } from '../hooks/data'
 import { useFlow } from '../flow/context'
 import { TrustBadges } from './Discover'
 import { Toggle } from '../components/Toggle'
@@ -45,7 +45,8 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
   const status = modStatus(mod, installed.data)
   const im = installed.data?.state.mods[mod.key]
   const build = buildName(catalog.data, installed.data?.build_id)
-  const broken = buildStatus(mod, installed.data?.build_id) === 'broken'
+  const fit = modFit(mod, installed.data?.build_id)
+  const blocked = fit.fit === 'broken' ? t('mod.notForBuild', { build }) : fit.fit === 'impossible' ? t('fit.impossibleHelp', { build }) : null
   const needs = e.requires.map((r) => catalog.data?.mods.find((m) => m.entry.id === r.id)?.entry.name ?? r.id)
   const checked = mod.trust === 'checked' && v?.reviewed
 
@@ -62,9 +63,12 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
           {tr(e.summary, lang)} <span className="muted">· {t('discover.by', { author: e.author })}</span>
         </p>
         <TrustBadges mod={mod} buildId={installed.data?.build_id} build={build} />
+        {fit.fit === 'likely' && <p className="fit-note">{t('fit.likelyHelp', { via: fit.via, build })}</p>}
+        {fit.fit === 'made_for' && <p className="fit-note">{t('fit.madeForHelp', { builds: fit.builds.join(', '), build })}</p>}
+        {fit.fit === 'untested' && <p className="fit-note">{t('fit.untestedHelp', { build })}</p>}
         <div className="mod-actions">
-          {broken ? (
-            <p className="note">{t('mod.notForBuild', { build })}</p>
+          {blocked && !im ? (
+            <p className="note">{blocked}</p>
           ) : status === 'none' ? (
             <button type="button" className="btn-primary big" onClick={() => flow.install(mod)}>
               <Download size={18} />
@@ -143,6 +147,11 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
             <div className="trust-state ok">
               <ShieldCheck size={20} />
               <p>{t('mod.checkedBy', { date: date(v.reviewed!.on, lang), by: v.reviewed!.by })}</p>
+            </div>
+          ) : mod.trust === 'checked' ? (
+            <div className="trust-state ok">
+              <ShieldCheck size={20} />
+              <p>{t('mod.inOfficialList')}</p>
             </div>
           ) : mod.trust === 'signed' ? (
             <div className="trust-state ok">

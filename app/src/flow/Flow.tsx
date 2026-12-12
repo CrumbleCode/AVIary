@@ -115,6 +115,8 @@ export function FlowProvider({ children }: { children: ReactNode }) {
         const notes: string[] = []
         for (const w of p.warnings) {
           if (w.kind === 'untested') notes.push(t('dialogs.untestedText', { mod: w.name }))
+          if (w.kind === 'likely') notes.push(t('dialogs.likelyText', { mod: w.name, via: w.via }))
+          if (w.kind === 'made_for') notes.push(t('dialogs.madeForText', { mod: w.name, builds: w.builds.join(', ') }))
           if (w.kind === 'foreign_file') notes.push(t('dialogs.foreignText'))
         }
         const toDo = p.steps.filter((s) => s.action !== 'nothing')

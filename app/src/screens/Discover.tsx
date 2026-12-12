@@ -5,7 +5,7 @@ import { ArrowRight, CheckCircle2, Download } from 'lucide-react'
 import { api, latestVersion, toUiError, tr, type CatalogMod, type Installed } from '../api'
 import { EmptyIcon, Loading, ModArt } from '../components/Visuals'
 import { ErrorBox } from '../components/ErrorBox'
-import { buildName, buildStatus, keys, modStatus, useCatalog, useInstalled } from '../hooks/data'
+import { buildName, keys, modFit, modStatus, unavailable, useCatalog, useInstalled } from '../hooks/data'
 import { useFlow } from '../flow/context'
 
 const CATEGORIES = ['all', 'gameplay', 'vehicles', 'music', 'camera', 'coop', 'menus', 'tools'] as const
@@ -21,26 +21,34 @@ export function Discover({ query, onOpen }: { query: string; onOpen: (key: strin
   const flow = useFlow()
   const [cat, setCat] = useState<(typeof CATEGORIES)[number]>('all')
   const [sort, setSort] = useState<Sort>('popular')
+  const [showAll, setShowAll] = useState(false)
   const q = useDeferredValue(query.trim().toLowerCase())
   const lang = i18n.language
   const buildId = installed.data?.build_id
 
-  const mods = useMemo(() => {
+  const { mods, hidden } = useMemo(() => {
+    let hidden = 0
     const list = (catalog.data?.mods ?? []).filter((m) => {
-      if (buildStatus(m, buildId) === 'broken') return false
+      if (unavailable(modFit(m, buildId)) && !showAll) {
+        hidden++
+        return false
+      }
       if (cat !== 'all' && !m.entry.category.includes(cat)) return false
       if (!q) return true
       return [m.entry.name, m.entry.author, tr(m.entry.summary, lang), ...m.entry.category].join(' ').toLowerCase().includes(q)
     })
     const released = (m: CatalogMod) => latestVersion(m.entry)?.released ?? ''
     const created = (m: CatalogMod) => m.entry.repo_created ?? m.entry.versions.map((v) => v.released).sort()[0] ?? ''
-    return list.sort((a, b) => {
+    const rank = (m: CatalogMod) => (unavailable(modFit(m, buildId)) ? 1 : 0)
+    const sorted = list.sort((a, b) => {
+      if (rank(a) !== rank(b)) return rank(a) - rank(b)
       if (sort === 'new') return created(b).localeCompare(created(a))
       if (sort === 'updated') return released(b).localeCompare(released(a))
       const trust = (m: CatalogMod) => (m.trust === 'checked' ? 0 : m.trust === 'signed' ? 1 : 2)
       return trust(a) - trust(b) || (b.entry.downloads ?? 0) - (a.entry.downloads ?? 0) || a.entry.name.localeCompare(b.entry.name)
     })
-  }, [catalog.data, q, cat, sort, lang, buildId])
+    return { mods: sorted, hidden }
+  }, [catalog.data, q, cat, sort, lang, buildId, showAll])
 
   if (catalog.isPending) return <Loading label={t('common.loading')} />
   if (catalog.isError) return <ErrorBox error={toUiError(catalog.error)} action={() => void catalog.refetch()} />
@@ -50,8 +58,8 @@ export function Discover({ query, onOpen }: { query: string; onOpen: (key: strin
   // Featured: the most downloaded checked mod (not a helper) the player does not have yet.
   const featured =
     !q && cat === 'all'
-      ? mods.find((m) => m.trust === 'checked' && m.entry.kind === 'mod' && modStatus(m, installed.data) === 'none') ??
-        mods.find((m) => m.trust === 'checked' && m.entry.kind === 'mod')
+      ? mods.find((m) => m.trust === 'checked' && m.entry.kind === 'mod' && !unavailable(modFit(m, buildId)) && modStatus(m, installed.data) === 'none') ??
+        mods.find((m) => m.trust === 'checked' && m.entry.kind === 'mod' && !unavailable(modFit(m, buildId)))
       : undefined
 
   return (
@@ -134,17 +142,32 @@ export function Discover({ query, onOpen }: { query: string; onOpen: (key: strin
           ))}
         </ul>
       )}
+      {(hidden > 0 || showAll) && (
+        <div className="show-all">
+          <button type="button" className="btn-ghost" onClick={() => setShowAll((s) => !s)}>
+            {showAll ? t('discover.hideUnavailable', { build }) : t('discover.showUnavailable', { count: hidden, build })}
+          </button>
+        </div>
+      )}
     </div>
   )
 }
 
 export function TrustBadges({ mod, buildId, build }: { mod: CatalogMod; buildId?: string; build: string }) {
   const { t } = useTranslation()
-  const status = buildStatus(mod, buildId)
+  const f = modFit(mod, buildId)
   return (
     <div className="badges">
-      {status === 'works' && <span className="badge works">{t('discover.works')}</span>}
-      {status === 'untested' && <span className="badge untested">{t('discover.untested', { build })}</span>}
+      {f.fit === 'works' && <span className="badge works">{t('fit.works', { build })}</span>}
+      {f.fit === 'likely' && (
+        <span className="badge likely" title={t('fit.likelyHelp', { via: f.via, build })}>
+          {t('fit.likely', { via: f.via })}
+        </span>
+      )}
+      {f.fit === 'untested' && <span className="badge untested">{t('fit.untested', { build })}</span>}
+      {f.fit === 'made_for' && <span className="badge untested">{t('fit.madeFor', { builds: f.builds.join(', ') })}</span>}
+      {f.fit === 'broken' && <span className="badge unverified">{t('fit.broken', { build })}</span>}
+      {f.fit === 'impossible' && <span className="badge unverified">{t('fit.impossible', { build })}</span>}
       {mod.trust === 'unverified' && <span className="badge unverified">{t('discover.unverified')}</span>}
       {mod.entry.kind === 'framework' && <span className="badge plain">{t('discover.helper')}</span>}
     </div>
@@ -156,8 +179,9 @@ function ModCard({ mod, installed, build, onOpen }: { mod: CatalogMod; installed
   const flow = useFlow()
   const status = modStatus(mod, installed)
   const image = mod.entry.images[0]
+  const off = unavailable(modFit(mod, installed?.build_id))
   return (
-    <article className="card">
+    <article className={off ? 'card unavailable' : 'card'}>
       <button type="button" className="card-open" onClick={onOpen} aria-label={mod.entry.name} tabIndex={-1}>
         {image ? <img src={image} alt="" loading="lazy" className="card-img" /> : <ModArt name={mod.entry.name} className="card-img" />}
       </button>
@@ -180,7 +204,7 @@ function ModCard({ mod, installed, build, onOpen }: { mod: CatalogMod; installed
             </>
           )}
         </span>
-        {status === 'none' && (
+        {status === 'none' && !off && (
           <button type="button" className="btn-primary" onClick={() => flow.install(mod)}>
             {t('discover.install')}
           </button>

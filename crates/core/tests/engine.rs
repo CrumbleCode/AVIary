@@ -74,6 +74,7 @@ fn entry(
     versions: Vec<ModVersion>,
 ) -> CatalogMod {
     CatalogMod {
+        fit: Default::default(),
         key: id.into(),
         source_id: "official".into(),
         source_name: "aVIary".into(),

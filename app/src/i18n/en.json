@@ -74,7 +74,10 @@
     "by": "by {{author}}",
     "featured": "Featured",
     "allMods": "All mods",
-    "view": "View"
+    "view": "View",
+    "showUnavailable_one": "Show {{count}} mod that doesn't work with {{build}}",
+    "showUnavailable_other": "Show {{count}} mods that don't work with {{build}}",
+    "hideUnavailable": "Hide mods that don't work with {{build}}"
   },
   "categories": {
     "all": "All",
@@ -109,7 +112,8 @@
     "factUpdated": "Updated",
     "factSince": "On GitHub since",
     "factLicense": "License",
-    "factDownloads": "Downloads"
+    "factDownloads": "Downloads",
+    "inOfficialList": "In the aVIary list: open source, the download is checked file by file and holds no installers or game files. Not tried in the game yet."
   },
   "mymods": {
     "title": "My mods",
@@ -201,7 +205,9 @@
     "safeModeDone": "All mods are off. Start your game as usual.",
     "restored": "{{mod}} is back at version {{version}}",
     "updated": "{{mod}} is up to date",
-    "gameOpenTitle": "Close your game first"
+    "gameOpenTitle": "Close your game first",
+    "likelyText": "{{mod}} works with {{via}}. Your game is from the same family, so it should work too.",
+    "madeForText": "{{mod}} was made for {{builds}}. It may work with your game, but nobody has tried yet."
   },
   "errors": {
     "game_running": "Your game is still open. Close it first, then we'll continue.",
@@ -230,5 +236,17 @@
     "installing": "Installing… aVIary restarts by itself.",
     "failed": "The update could not be installed. Check your internet and try again.",
     "auto": "checks for new versions by itself"
+  },
+  "fit": {
+    "works": "Works with {{build}}",
+    "likely": "Should work · tested on {{via}}",
+    "likelyHelp": "Tested on {{via}}. {{build}} is from the same family, so it should work there too.",
+    "untested": "Not yet tested with {{build}}",
+    "madeFor": "Made for {{builds}}",
+    "broken": "Does not work with {{build}}",
+    "impossible": "Not possible with {{build}}",
+    "impossibleHelp": "This mod (or a helper it needs) has to sit next to the game program. {{build}} keeps that program inside the game folder, which aVIary never changes.",
+    "untestedHelp": "Nobody has confirmed this mod on {{build}} or a build from its family yet.",
+    "madeForHelp": "Made and tested for {{builds}}, which load mods differently than {{build}}. It may still work."
   }
 }

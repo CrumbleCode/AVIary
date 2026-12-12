@@ -24,6 +24,10 @@ pub struct BuildDef {
     /// Folders the build loads mods from. Tokens: `{exe}`, `{root}`, `{localappdata}`.
     /// The first one is where aVIary puts mods (`{mods}` in install rules).
     pub mods_dirs: Vec<String>,
+    /// Builds of one family (forks of the same runner, e.g. `larp`) load mods the same way: a mod that
+    /// works on one should work on the others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
     /// Process names to look for before changing anything ("close the game first").
     #[serde(default)]
     pub processes: Vec<String>,
