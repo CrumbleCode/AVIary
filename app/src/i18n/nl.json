@@ -9,7 +9,10 @@
     "settings": "Instellingen",
     "play": "Spelen",
     "playWithoutMods": "Spelen zonder mods",
-    "game": "Spel"
+    "game": "Spel",
+    "menu": "Menu",
+    "modsOn_one": "{{count}} mod aan",
+    "modsOn_other": "{{count}} mods aan"
   },
   "common": {
     "cancel": "Annuleren",
@@ -68,7 +71,10 @@
     "empty": "Geen mods gevonden voor je zoekopdracht.",
     "offline": "Je bent offline. Dit is de modlijst van je vorige bezoek.",
     "noGame": "Kies eerst je spel, dan tonen we wat ermee werkt.",
-    "by": "door {{author}}"
+    "by": "door {{author}}",
+    "featured": "Uitgelicht",
+    "allMods": "Alle mods",
+    "view": "Bekijken"
   },
   "categories": {
     "all": "Alles",
@@ -98,7 +104,12 @@
     "turnOff": "Uitzetten",
     "turnOn": "Aanzetten",
     "remove": "Verwijderen",
-    "notForBuild": "Deze mod werkt niet met {{build}}."
+    "notForBuild": "Deze mod werkt niet met {{build}}.",
+    "factVersion": "Versie",
+    "factUpdated": "Bijgewerkt",
+    "factSince": "Op GitHub sinds",
+    "factLicense": "Licentie",
+    "factDownloads": "Downloads"
   },
   "mymods": {
     "title": "Mijn mods",
@@ -116,7 +127,10 @@
     "safeModeOn": "Zet mijn mods weer aan",
     "gameMissing": "We vinden dit spel niet meer. Is de map verplaatst?",
     "chooseAgain": "Kies de map opnieuw",
-    "fromSource": "Van {{source}}"
+    "fromSource": "Van {{source}}",
+    "stats_total": "Geïnstalleerd",
+    "stats_on": "Aan",
+    "stats_updates": "Updates"
   },
   "settings": {
     "title": "Instellingen",
@@ -152,7 +166,9 @@
     "copyDiag": "Diagnose-info kopiëren",
     "about": "Over",
     "disclaimer": "Niet verbonden aan Rockstar Games of Take-Two Interactive. Bevat geen spelbestanden. Gebruik alleen je eigen, legaal verkregen exemplaar.",
-    "openSource": "AVIary is gratis en open source (MIT)."
+    "openSource": "AVIary is gratis en open source (MIT).",
+    "accent": "Accentkleur",
+    "appearance": "Weergave"
   },
   "dialogs": {
     "safetyTitle": "Voor je eerste mod",

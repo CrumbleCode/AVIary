@@ -15,14 +15,16 @@
       {
         "label": "main",
         "title": "AVIary",
-        "width": 1200,
-        "height": 800,
-        "minWidth": 900,
-        "minHeight": 600,
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 620,
         "resizable": true,
         "center": true,
-        "backgroundColor": "#360251",
-        "dragDropEnabled": true
+        "backgroundColor": "#0a0c11",
+        "dragDropEnabled": true,
+        "decorations": false,
+        "shadow": true
       }
     ],
     "security": {
@@ -32,7 +34,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "createUpdaterArtifacts": true,
     "publisher": "CrumbleCode",
     "category": "Utility",
@@ -45,10 +49,15 @@
       "icons/icon.ico"
     ],
     "windows": {
-      "webviewInstallMode": { "type": "embedBootstrapper" },
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["English", "Dutch"],
+        "languages": [
+          "English",
+          "Dutch"
+        ],
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico"
       }
@@ -57,8 +66,12 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBCQjFFOEUxQTJCRjUzRDMKUldUVFU3K2k0ZWl4QysxTHRtblM1NHV3dlp5Q3RVQlMrS1Y5SUFvY2RvMjQzdjdLcW1OUEp6Z20K",
-      "endpoints": ["https://github.com/CrumbleCode/AVIary/releases/latest/download/latest.json"],
-      "windows": { "installMode": "passive" }
+      "endpoints": [
+        "https://github.com/CrumbleCode/AVIary/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

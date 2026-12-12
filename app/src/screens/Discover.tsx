@@ -1,23 +1,24 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { latestVersion, toUiError, tr, type CatalogMod, type Installed } from '../api'
-import { BirdEmpty, BirdLoading, BirdMark } from '../components/Bird'
-import { ErrorBox } from '../components/ErrorBox'
-import { buildName, buildStatus, modStatus, useCatalog, useInstalled } from '../hooks/data'
-import { useFlow } from '../flow/context'
-import { api } from '../api'
 import { useQueryClient } from '@tanstack/react-query'
-import { keys } from '../hooks/data'
+import { ArrowRight, CheckCircle2, Download } from 'lucide-react'
+import { api, latestVersion, toUiError, tr, type CatalogMod, type Installed } from '../api'
+import { EmptyIcon, Loading, ModArt } from '../components/Visuals'
+import { ErrorBox } from '../components/ErrorBox'
+import { buildName, buildStatus, keys, modStatus, useCatalog, useInstalled } from '../hooks/data'
+import { useFlow } from '../flow/context'
 
 const CATEGORIES = ['all', 'gameplay', 'vehicles', 'music', 'camera', 'coop', 'menus', 'tools'] as const
 type Sort = 'popular' | 'new' | 'updated'
 
-export function Discover({ onOpen }: { onOpen: (key: string) => void }) {
+const compact = (n: number, lang: string) => new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
+
+export function Discover({ query, onOpen }: { query: string; onOpen: (key: string) => void }) {
   const { t, i18n } = useTranslation()
   const catalog = useCatalog()
   const installed = useInstalled()
   const qc = useQueryClient()
-  const [query, setQuery] = useState('')
+  const flow = useFlow()
   const [cat, setCat] = useState<(typeof CATEGORIES)[number]>('all')
   const [sort, setSort] = useState<Sort>('popular')
   const q = useDeferredValue(query.trim().toLowerCase())
@@ -36,41 +37,34 @@ export function Discover({ onOpen }: { onOpen: (key: string) => void }) {
     return list.sort((a, b) => {
       if (sort === 'new') return created(b).localeCompare(created(a))
       if (sort === 'updated') return released(b).localeCompare(released(a))
-      // Popular: checked first, then downloads.
       const trust = (m: CatalogMod) => (m.trust === 'checked' ? 0 : m.trust === 'signed' ? 1 : 2)
       return trust(a) - trust(b) || (b.entry.downloads ?? 0) - (a.entry.downloads ?? 0) || a.entry.name.localeCompare(b.entry.name)
     })
   }, [catalog.data, q, cat, sort, lang, buildId])
 
-  if (catalog.isPending) return <BirdLoading label={t('common.loading')} />
+  if (catalog.isPending) return <Loading label={t('common.loading')} />
   if (catalog.isError) return <ErrorBox error={toUiError(catalog.error)} action={() => void catalog.refetch()} />
 
-  const retry = () => {
-    void api.catalog(true).then((c) => qc.setQueryData(keys.catalog, c))
-  }
+  const retry = () => void api.catalog(true).then((c) => qc.setQueryData(keys.catalog, c))
+  const build = buildName(catalog.data, buildId)
+  // Featured: the most downloaded checked mod (not a helper) the player does not have yet.
+  const featured =
+    !q && cat === 'all'
+      ? mods.find((m) => m.trust === 'checked' && m.entry.kind === 'mod' && modStatus(m, installed.data) === 'none') ??
+        mods.find((m) => m.trust === 'checked' && m.entry.kind === 'mod')
+      : undefined
 
   return (
     <div className="page">
-      <header className="page-head">
-        <h1>{t('discover.title')}</h1>
-        <input
-          type="search"
-          className="search"
-          placeholder={t('discover.search')}
-          aria-label={t('discover.search')}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </header>
       {catalog.data.offline && (
         <div className="banner warn" role="status">
           <span>{t('discover.offline')}</span>
-          <button type="button" className="btn-link" onClick={retry}>
+          <button type="button" className="btn-secondary small" onClick={retry}>
             {t('common.tryAgain')}
           </button>
         </div>
       )}
-      {catalog.data.problems.some((p) => p.source_id !== 'official' || !catalog.data.offline) && (
+      {catalog.data.problems.length > 0 && !catalog.data.offline && (
         <details className="banner warn">
           <summary>{t('errors.sources')}</summary>
           <ul>
@@ -82,7 +76,42 @@ export function Discover({ onOpen }: { onOpen: (key: string) => void }) {
           </ul>
         </details>
       )}
-      <div className="filters" role="toolbar">
+
+      {featured && (
+        <section className="hero" aria-label={t('discover.featured')}>
+          <div className="hero-art">
+            {featured.entry.images[0] ? <img src={featured.entry.images[0]} alt="" /> : <ModArt name={featured.entry.name} />}
+          </div>
+          <div className="hero-body">
+            <span className="eyebrow">{t('discover.featured')}</span>
+            <h2>{featured.entry.name}</h2>
+            <p>{tr(featured.entry.summary, lang)}</p>
+            <TrustBadges mod={featured} buildId={buildId} build={build} />
+            <div className="row">
+              {modStatus(featured, installed.data) === 'none' && (
+                <button type="button" className="btn-primary big" onClick={() => flow.install(featured)}>
+                  <Download size={18} />
+                  {t('discover.install')}
+                </button>
+              )}
+              <button type="button" className="btn-secondary big" onClick={() => onOpen(featured.key)}>
+                {t('discover.view')}
+                <ArrowRight size={18} />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      <div className="page-head">
+        <h1>{q ? `“${query.trim()}”` : t('discover.allMods')}</h1>
+        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="sort" className="select">
+          <option value="popular">{t('discover.sortPopular')}</option>
+          <option value="new">{t('discover.sortNew')}</option>
+          <option value="updated">{t('discover.sortUpdated')}</option>
+        </select>
+      </div>
+      <div className="toolbar">
         <div className="chips" role="radiogroup" aria-label="categories">
           {CATEGORIES.map((c) => (
             <button key={c} type="button" role="radio" aria-checked={cat === c} className={cat === c ? 'chip on' : 'chip'} onClick={() => setCat(c)}>
@@ -90,22 +119,17 @@ export function Discover({ onOpen }: { onOpen: (key: string) => void }) {
             </button>
           ))}
         </div>
-        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="sort" className="select">
-          <option value="popular">{t('discover.sortPopular')}</option>
-          <option value="new">{t('discover.sortNew')}</option>
-          <option value="updated">{t('discover.sortUpdated')}</option>
-        </select>
       </div>
       {mods.length === 0 ? (
         <div className="empty">
-          <BirdEmpty />
+          <EmptyIcon />
           <p>{t('discover.empty')}</p>
         </div>
       ) : (
         <ul className="grid">
           {mods.map((m) => (
             <li key={m.key}>
-              <ModCard mod={m} installed={installed.data} build={buildName(catalog.data, buildId)} onOpen={() => onOpen(m.key)} />
+              <ModCard mod={m} installed={installed.data} build={build} onOpen={() => onOpen(m.key)} />
             </li>
           ))}
         </ul>
@@ -119,10 +143,10 @@ export function TrustBadges({ mod, buildId, build }: { mod: CatalogMod; buildId?
   const status = buildStatus(mod, buildId)
   return (
     <div className="badges">
-      {mod.entry.kind === 'framework' && <span className="badge">{t('discover.helper')}</span>}
       {status === 'works' && <span className="badge works">{t('discover.works')}</span>}
       {status === 'untested' && <span className="badge untested">{t('discover.untested', { build })}</span>}
       {mod.trust === 'unverified' && <span className="badge unverified">{t('discover.unverified')}</span>}
+      {mod.entry.kind === 'framework' && <span className="badge plain">{t('discover.helper')}</span>}
     </div>
   )
 }
@@ -134,15 +158,8 @@ function ModCard({ mod, installed, build, onOpen }: { mod: CatalogMod; installed
   const image = mod.entry.images[0]
   return (
     <article className="card">
-      <button type="button" className="card-open" onClick={onOpen} aria-label={mod.entry.name}>
-        {image ? (
-          <img src={image} alt="" loading="lazy" className="card-img" />
-        ) : (
-          <div className="card-img placeholder">
-            <BirdMark size={72} />
-            <span>{mod.entry.name.slice(0, 1).toUpperCase()}</span>
-          </div>
-        )}
+      <button type="button" className="card-open" onClick={onOpen} aria-label={mod.entry.name} tabIndex={-1}>
+        {image ? <img src={image} alt="" loading="lazy" className="card-img" /> : <ModArt name={mod.entry.name} className="card-img" />}
       </button>
       <div className="card-body">
         <h3>
@@ -150,17 +167,30 @@ function ModCard({ mod, installed, build, onOpen }: { mod: CatalogMod; installed
             {mod.entry.name}
           </button>
         </h3>
-        <p className="muted small">{t('discover.by', { author: mod.entry.author })}</p>
+        <span className="by">{t('discover.by', { author: mod.entry.author })}</span>
         <p className="summary">{tr(mod.entry.summary, i18n.language)}</p>
         <TrustBadges mod={mod} buildId={installed?.build_id} build={build} />
       </div>
       <div className="card-foot">
+        <span className="downloads">
+          {mod.entry.downloads != null && (
+            <>
+              <Download size={13} />
+              {compact(mod.entry.downloads, i18n.language)}
+            </>
+          )}
+        </span>
         {status === 'none' && (
           <button type="button" className="btn-primary" onClick={() => flow.install(mod)}>
             {t('discover.install')}
           </button>
         )}
-        {status === 'installed' && <span className="installed-mark">✓ {t('discover.installed')}</span>}
+        {status === 'installed' && (
+          <span className="installed-mark">
+            <CheckCircle2 size={15} />
+            {t('discover.installed')}
+          </span>
+        )}
         {status === 'update' && (
           <button type="button" className="btn-primary" onClick={() => flow.update(mod.key, mod.entry.name)}>
             {t('discover.update')}

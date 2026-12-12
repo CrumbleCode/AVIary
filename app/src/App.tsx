@@ -1,26 +1,27 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
+import { Compass, Layers, Play, Search, Settings as SettingsIcon, ShieldOff } from 'lucide-react'
 import { api, toUiError } from './api'
-import { BirdLoading, BirdMark } from './components/Bird'
+import { Loading } from './components/Visuals'
 import { ErrorBox } from './components/ErrorBox'
 import { Dialog } from './components/Dialog'
+import { TitleBar } from './components/TitleBar'
 import { FlowProvider } from './flow/Flow'
 import { useFlow } from './flow/context'
 import { keys, useBoot, useInstalled } from './hooks/data'
 import { resolveLanguage, setLanguage } from './i18n'
+import { applyAccent } from './theme'
 import { Discover } from './screens/Discover'
 import { ModPage } from './screens/ModPage'
 import { MyMods } from './screens/MyMods'
 import { Settings } from './screens/Settings'
 import { Wizard } from './screens/Wizard'
 
-type View =
-  | { name: 'discover' }
-  | { name: 'mymods' }
-  | { name: 'settings' }
-  | { name: 'mod'; key: string; from: 'discover' | 'mymods' }
-  | { name: 'addgame' }
+type Tab = 'discover' | 'mymods' | 'settings'
+type View = { name: Tab } | { name: 'mod'; key: string; from: 'discover' | 'mymods' } | { name: 'addgame' }
+
+applyAccent()
 
 export default function App() {
   const { t } = useTranslation()
@@ -32,17 +33,22 @@ export default function App() {
     document.documentElement.dataset.theme = boot.data.theme === 'light' ? 'light' : 'dark'
   }, [boot.data])
 
-  if (boot.isPending) return <BirdLoading label={t('common.loading')} />
-  if (boot.isError) return <ErrorBox error={toUiError(boot.error)} action={() => void boot.refetch()} />
-
-  const b = boot.data
-  if (!b.first_run_done || b.installs.length === 0) {
-    return <Wizard boot={b} onDone={() => void boot.refetch()} />
-  }
+  let body
+  if (boot.isPending) body = <Loading label={t('common.loading')} />
+  else if (boot.isError) body = <ErrorBox error={toUiError(boot.error)} action={() => void boot.refetch()} />
+  else if (!boot.data.first_run_done || boot.data.installs.length === 0)
+    body = <Wizard boot={boot.data} onDone={() => void boot.refetch()} />
+  else
+    return (
+      <FlowProvider>
+        <Shell />
+      </FlowProvider>
+    )
   return (
-    <FlowProvider>
-      <Shell />
-    </FlowProvider>
+    <div className="app">
+      <TitleBar />
+      {body}
+    </div>
   )
 }
 
@@ -53,10 +59,14 @@ function Shell() {
   const qc = useQueryClient()
   const flow = useFlow()
   const [view, setView] = useState<View>({ name: 'discover' })
+  const [query, setQuery] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
 
-  const nav = (name: 'discover' | 'mymods' | 'settings') => setView({ name } as View)
+  const nav = (name: Tab) => setView({ name })
   const tab = view.name === 'mod' ? view.from : view.name
+  const mods = Object.values(installed.data?.state.mods ?? {})
+  const onCount = mods.filter((m) => m.enabled).length
+  const safe = !!installed.data?.state.safe_mode
 
   const startGame = async () => {
     const started = await api.play()
@@ -75,71 +85,106 @@ function Shell() {
       void qc.invalidateQueries({ queryKey: keys.catalog })
     })
 
-  if (view.name === 'addgame') {
-    return (
-      <Wizard
-        boot={boot}
-        addOnly
-        onDone={() => {
-          void qc.invalidateQueries({ queryKey: keys.boot })
-          setView({ name: 'settings' })
+  const search = (
+    <label className="search-wrap">
+      <Search size={15} />
+      <input
+        type="search"
+        className="search"
+        placeholder={t('discover.search')}
+        aria-label={t('discover.search')}
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          if (view.name !== 'discover') setView({ name: 'discover' })
         }}
       />
+    </label>
+  )
+
+  if (view.name === 'addgame') {
+    return (
+      <div className="app">
+        <TitleBar />
+        <Wizard
+          boot={boot}
+          addOnly
+          onDone={() => {
+            void qc.invalidateQueries({ queryKey: keys.boot })
+            setView({ name: 'settings' })
+          }}
+        />
+      </div>
     )
   }
 
+  const items: { id: Tab; icon: typeof Compass; count?: number }[] = [
+    { id: 'discover', icon: Compass },
+    { id: 'mymods', icon: Layers, count: mods.length || undefined },
+    { id: 'settings', icon: SettingsIcon },
+  ]
+
   return (
-    <div className="shell">
-      <nav className="sidebar" aria-label="AVIary">
-        <div className="brand">
-          <BirdMark size={36} />
-          <span>AVIary</span>
-        </div>
-        <label className="game-picker">
-          <span className="muted small">{t('nav.game')}</span>
-          <select className="select" value={boot.active ?? ''} onChange={(e) => switchGame(e.target.value)}>
-            {boot.installs.map((i) => (
-              <option key={i.id} value={i.id}>
-                {i.label}
-              </option>
+    <div className="app">
+      <TitleBar>{search}</TitleBar>
+      <div className="shell">
+        <nav className="sidebar" aria-label="AVIary">
+          <div className="nav-label">{t('nav.menu')}</div>
+          <ul>
+            {items.map(({ id, icon: Icon, count }) => (
+              <li key={id}>
+                <button
+                  type="button"
+                  className={tab === id ? 'nav-item on' : 'nav-item'}
+                  aria-current={tab === id ? 'page' : undefined}
+                  onClick={() => nav(id)}
+                >
+                  <Icon size={18} />
+                  {t(`nav.${id}`)}
+                  {count !== undefined && <span className="nav-count">{count}</span>}
+                </button>
+              </li>
             ))}
-          </select>
-        </label>
-        <ul>
-          {(['discover', 'mymods', 'settings'] as const).map((n) => (
-            <li key={n}>
-              <button
-                type="button"
-                className={tab === n ? 'nav-item on' : 'nav-item'}
-                aria-current={tab === n ? 'page' : undefined}
-                onClick={() => nav(n)}
-              >
-                {t(`nav.${n}`)}
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="play">
-          <button type="button" className="btn-play" onClick={() => play(false)} disabled={installed.data?.repair.roots_missing}>
-            ▶ {t('nav.play')}
-          </button>
-          <button type="button" className="btn-link small" onClick={() => play(true)}>
-            {t('nav.playWithoutMods')}
-          </button>
-        </div>
-      </nav>
-      <main className="content">
-        {view.name === 'discover' && <Discover onOpen={(key) => setView({ name: 'mod', key, from: 'discover' })} />}
-        {view.name === 'mymods' && (
-          <MyMods
-            onOpen={(key) => setView({ name: 'mod', key, from: 'mymods' })}
-            onChooseAgain={() => setView({ name: 'addgame' })}
-            onDiscover={() => nav('discover')}
-          />
-        )}
-        {view.name === 'mod' && <ModPage modKey={view.key} onBack={() => nav(view.from)} />}
-        {view.name === 'settings' && <Settings boot={boot} onAddGame={() => setView({ name: 'addgame' })} />}
-      </main>
+          </ul>
+
+          <div className="game-card">
+            <span className="eyebrow">{t('nav.game')}</span>
+            <select className="select" value={boot.active ?? ''} onChange={(e) => switchGame(e.target.value)} aria-label={t('nav.game')}>
+              {boot.installs.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.label}
+                </option>
+              ))}
+            </select>
+            <div className="game-meta">
+              <span className={safe ? 'status-dot off' : 'status-dot'} />
+              {safe ? t('mymods.safeModeBanner') : t('nav.modsOn', { count: onCount })}
+            </div>
+            <button type="button" className="btn-play" onClick={() => play(false)} disabled={installed.data?.repair.roots_missing}>
+              <Play size={18} fill="currentColor" />
+              {t('nav.play')}
+            </button>
+            <button type="button" className="btn-link small play-alt" onClick={() => play(true)}>
+              <ShieldOff size={14} />
+              {t('nav.playWithoutMods')}
+            </button>
+          </div>
+        </nav>
+        <main className="content">
+          {view.name === 'discover' && (
+            <Discover query={query} onOpen={(key) => setView({ name: 'mod', key, from: 'discover' })} />
+          )}
+          {view.name === 'mymods' && (
+            <MyMods
+              onOpen={(key) => setView({ name: 'mod', key, from: 'mymods' })}
+              onChooseAgain={() => setView({ name: 'addgame' })}
+              onDiscover={() => nav('discover')}
+            />
+          )}
+          {view.name === 'mod' && <ModPage key={view.key} modKey={view.key} onBack={() => nav(view.from)} />}
+          {view.name === 'settings' && <Settings boot={boot} onAddGame={() => setView({ name: 'addgame' })} />}
+        </main>
+      </div>
       <Dialog
         open={!!notice}
         title={notice ?? ''}

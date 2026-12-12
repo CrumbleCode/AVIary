@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { UiError } from '../api'
-import { BirdError } from './Bird'
+import { ErrorIcon } from './Visuals'
 
 /** What went wrong in one sentence, one button that fixes it, technical details behind a toggle. */
 export function ErrorBox({
@@ -20,7 +20,7 @@ export function ErrorBox({
   const message = t(`errors.${error.kind}`, { defaultValue: t('errors.other') })
   return (
     <div className={compact ? 'error-box compact' : 'error-box'} role="alert">
-      {!compact && <BirdError />}
+      {!compact && <ErrorIcon />}
       <p className="error-message">{message}</p>
       <div className="row">
         {action && (

@@ -9,7 +9,7 @@ import { Toggle } from '../components/Toggle'
 import { Dialog } from '../components/Dialog'
 import { keys } from '../hooks/data'
 import { setLanguage, resolveLanguage } from '../i18n'
-import logo from '../assets/brand/logo-1200.png'
+import { ACCENTS, ACCENT_SWATCH, applyAccent, currentAccent } from '../theme'
 
 function bytes(n: number, lang: string): string {
   const units = ['B', 'KB', 'MB', 'GB']
@@ -46,7 +46,7 @@ export function Settings({ boot, onAddGame }: { boot: Boot; onAddGame: () => voi
       <h1>{t('settings.title')}</h1>
       {error && <ErrorBox error={error} compact />}
 
-      <section>
+      <section className="panel">
         <h2>{t('settings.games')}</h2>
         <ul className="mod-list">
           {boot.installs.map((i) => (
@@ -98,7 +98,9 @@ export function Settings({ boot, onAddGame }: { boot: Boot; onAddGame: () => voi
         </Dialog>
       </section>
 
-      <section className="two-col">
+      <section className="panel">
+        <h2>{t('settings.appearance')}</h2>
+        <div className="two-col">
         <label>
           <span>{t('settings.language')}</span>
           <select
@@ -133,20 +135,22 @@ export function Settings({ boot, onAddGame }: { boot: Boot; onAddGame: () => voi
             <option value="light">{t('settings.light')}</option>
           </select>
         </label>
+        </div>
+        <AccentPicker />
       </section>
 
       <Sources />
       <Updates version={boot.version} />
       <Storage lang={i18n.language} />
 
-      <section>
+      <section className="panel">
         <h2>{t('settings.help')}</h2>
         <Diagnostics />
       </section>
 
-      <section className="about">
+      <section className="panel about">
         <h2>{t('settings.about')}</h2>
-        <img src={logo} alt="AVIary" className="about-logo" />
+        <p className="wordmark" style={{ fontSize: 28, margin: "4px 0" }}>AVIary</p>
         <p>AVIary {boot.version}</p>
         <p>{t('settings.openSource')}</p>
         <p className="disclaimer">{t('settings.disclaimer')}</p>
@@ -188,7 +192,7 @@ function Sources() {
     ({ official: t('settings.sourceOfficial'), github: t('settings.sourceGithub'), registry: t('settings.sourceList'), registry_signed: t('settings.sourceListSigned') })[s.kind]
 
   return (
-    <section>
+    <section className="panel">
       <h2>{t('settings.sources')}</h2>
       <p className="muted">{t('settings.sourcesHelp')}</p>
       <ul className="mod-list">
@@ -261,7 +265,7 @@ function Updates({ version }: { version: string }) {
     }
   }
   return (
-    <section>
+    <section className="panel">
       <h2>{t('settings.updates')}</h2>
       <p className="muted">AVIary {version}</p>
       {update ? (
@@ -289,7 +293,7 @@ function Storage({ lang }: { lang: string }) {
   const qc = useQueryClient()
   const storage = useQuery({ queryKey: keys.storage, queryFn: api.storage })
   return (
-    <section>
+    <section className="panel">
       <h2>{t('settings.storage')}</h2>
       <div className="row">
         <span>{t('settings.storageText', { size: bytes(storage.data?.library_bytes ?? 0, lang) })}</span>
@@ -314,5 +318,36 @@ function Diagnostics() {
     <button type="button" className="btn-secondary" onClick={() => void copy()}>
       {copied ? `✓ ${t('common.copied')}` : t('settings.copyDiag')}
     </button>
+  )
+}
+
+function AccentPicker() {
+  const { t } = useTranslation()
+  const [accent, setAccent] = useState(currentAccent())
+  return (
+    <div style={{ marginTop: 16 }}>
+      <div className="two-col">
+        <label>
+          <span>{t('settings.accent')}</span>
+        </label>
+      </div>
+      <div className="swatches" role="radiogroup" aria-label={t('settings.accent')}>
+        {ACCENTS.map((a) => (
+          <button
+            key={a}
+            type="button"
+            role="radio"
+            aria-checked={accent === a}
+            aria-label={a}
+            className={accent === a ? 'swatch on' : 'swatch'}
+            style={{ background: ACCENT_SWATCH[a] }}
+            onClick={() => {
+              applyAccent(a)
+              setAccent(a)
+            }}
+          />
+        ))}
+      </div>
+    </div>
   )
 }

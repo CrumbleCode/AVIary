@@ -4,11 +4,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { api, toUiError, type AlImport, type Boot, type Detected, type UiError } from '../api'
-import { BirdLoading, BirdSuccess } from '../components/Bird'
+import { Loading, SuccessIcon } from '../components/Visuals'
 import { ErrorBox } from '../components/ErrorBox'
 import { keys } from '../hooks/data'
 import { useFolderDrop } from '../hooks/drop'
-import logo from '../assets/brand/logo-1200.png'
+import { ChevronRight, FolderSearch, Gamepad2, ScanSearch } from 'lucide-react'
 
 type Stage = 'welcome' | 'americas' | 'choose' | 'pick' | 'done'
 
@@ -107,7 +107,19 @@ export function Wizard({ boot, onDone, addOnly = false }: { boot: Boot; onDone: 
 
   return (
     <main className="wizard">
-      {!addOnly && <img src={logo} alt="AVIary" className="wizard-logo" />}
+      <div className="ambient" aria-hidden="true" />
+      {!addOnly && (
+        <div className="wordmark wizard-brand">
+          AV<em>I</em>ary
+        </div>
+      )}
+      {!addOnly && (
+        <div className="steps" aria-hidden="true">
+          {['welcome', 'setup', 'done'].map((s, i) => (
+            <span key={s} className={i <= (stage === 'welcome' ? 0 : stage === 'done' ? 2 : 1) ? 'on' : ''} />
+          ))}
+        </div>
+      )}
       <section className="wizard-card" aria-live="polite">
         {stage === 'welcome' && (
           <>
@@ -127,8 +139,11 @@ export function Wizard({ boot, onDone, addOnly = false }: { boot: Boot; onDone: 
             <ul className="choice-list">
               {al.candidates.map((c) => (
                 <li key={c.exe} className="choice static">
-                  <strong>{c.label}</strong>
-                  {c.preferred && <span className="badge works">{t('wizard.alPreferred')}</span>}
+                  <span className="choice-icon"><Gamepad2 size={18} /></span>
+                  <span className="choice-title">
+                    {c.label}
+                    {c.preferred && <span className="badge accent">{t('wizard.alPreferred')}</span>}
+                  </span>
                   <span className="path">{c.exe}</span>
                 </li>
               ))}
@@ -151,7 +166,7 @@ export function Wizard({ boot, onDone, addOnly = false }: { boot: Boot; onDone: 
             <p>{t('wizard.chooseText')}</p>
             {busy === 'scan' ? (
               <>
-                <BirdLoading label={t('wizard.searching')} />
+                <Loading label={t('wizard.searching')} />
                 <p className="path scan-path">{scanPath}</p>
                 <button type="button" className="btn-secondary" onClick={() => void api.scanStop()}>
                   {t('wizard.stop')}
@@ -159,10 +174,12 @@ export function Wizard({ boot, onDone, addOnly = false }: { boot: Boot; onDone: 
               </>
             ) : (
               <div className="drop-zone">
+                <FolderSearch size={36} />
                 <button type="button" className="btn-primary big" onClick={() => void pickFolder()} disabled={!!busy} autoFocus>
                   {t('wizard.chooseFolder')}
                 </button>
                 <button type="button" className="btn-link" onClick={() => void scan()} disabled={!!busy}>
+                  <ScanSearch size={16} />
                   {t('wizard.orSearch')}
                 </button>
               </div>
@@ -184,9 +201,10 @@ export function Wizard({ boot, onDone, addOnly = false }: { boot: Boot; onDone: 
               {found.map((d) => (
                 <li key={d.exe}>
                   <button type="button" className="choice" onClick={() => void choose(d)}>
-                    <strong>{d.label}</strong>
+                    <span className="choice-icon"><Gamepad2 size={18} /></span>
+                    <span className="choice-title">{d.label}</span>
                     <span className="path">{d.exe}</span>
-                    <span className="choice-cta">{t('wizard.useThis')}</span>
+                    <span className="choice-cta" aria-label={t('wizard.useThis')}><ChevronRight size={20} /></span>
                   </button>
                 </li>
               ))}
@@ -205,7 +223,7 @@ export function Wizard({ boot, onDone, addOnly = false }: { boot: Boot; onDone: 
 
         {stage === 'done' && (
           <>
-            <BirdSuccess />
+            <SuccessIcon />
             <h1>{t('wizard.doneTitle')}</h1>
             <p className="lead">{t('wizard.doneText')}</p>
             <button type="button" className="btn-primary big" onClick={() => void finish()} autoFocus>

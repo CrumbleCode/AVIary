@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, toUiError, type InstalledMod } from '../api'
-import { BirdEmpty, BirdLoading } from '../components/Bird'
+import { EmptyIcon, Loading, ModArt } from '../components/Visuals'
+import { Download, FolderOpen, History, MoreHorizontal, Trash2, Wrench } from 'lucide-react'
 import { ErrorBox } from '../components/ErrorBox'
 import { Toggle } from '../components/Toggle'
 import { useFlow } from '../flow/context'
@@ -15,7 +16,7 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
   const refresh = useRefresh()
   const [menu, setMenu] = useState<string | null>(null)
 
-  if (installed.isPending) return <BirdLoading label={t('common.loading')} />
+  if (installed.isPending) return <Loading label={t('common.loading')} />
   if (installed.isError) return <ErrorBox error={toUiError(installed.error)} action={() => void installed.refetch()} />
   const data = installed.data
   if (!data) return null
@@ -43,18 +44,40 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
   return (
     <div className="page">
       <header className="page-head">
-        <h1>{t('mymods.title')}</h1>
+        <div>
+          <span className="eyebrow">{data.build_name}</span>
+          <h1>{t('mymods.title')}</h1>
+        </div>
         <div className="row">
+          <button type="button" className="btn-secondary" onClick={() => void api.openModsFolder()}>
+            <FolderOpen size={16} />
+            {t('mymods.showFolder')}
+          </button>
           {updatable.length > 0 && (
             <button type="button" className="btn-primary" onClick={updateAll}>
+              <Download size={16} />
               {t('mymods.updateAll')} ({updatable.length})
             </button>
           )}
-          <button type="button" className="btn-secondary" onClick={() => void api.openModsFolder()}>
-            {t('mymods.showFolder')}
-          </button>
         </div>
       </header>
+
+      {mods.length > 0 && (
+        <div className="stat-row">
+          <div className="stat">
+            <b>{mods.length}</b>
+            <span>{t('mymods.stats_total')}</span>
+          </div>
+          <div className="stat">
+            <b>{mods.filter((m) => m.enabled).length}</b>
+            <span>{t('mymods.stats_on')}</span>
+          </div>
+          <div className="stat">
+            <b>{updatable.length}</b>
+            <span>{t('mymods.stats_updates')}</span>
+          </div>
+        </div>
+      )}
 
       {data.state.safe_mode && (
         <div className="banner info" role="status">
@@ -86,6 +109,7 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
               }, t('common.done'))
             }
           >
+            <Wrench size={16} />
             {t('mymods.repair')}
           </button>
         </div>
@@ -93,7 +117,7 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
 
       {mods.length === 0 ? (
         <div className="empty">
-          <BirdEmpty />
+          <EmptyIcon />
           <p>{t('mymods.empty')}</p>
           <button type="button" className="btn-primary" onClick={onDiscover}>
             {t('nav.discover')}
@@ -106,7 +130,9 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
             const hasUpdate = c && modStatus(c, data) === 'update'
             return (
               <li key={m.key} className={m.enabled ? 'mod-row' : 'mod-row off'}>
-                <Toggle checked={m.enabled} label={m.name} onChange={(on) => flow.setEnabled(m.key, m.name, on)} />
+                <div className="row-thumb">
+                  {c?.entry.images[0] ? <img src={c.entry.images[0]} alt="" className="card-img" /> : <ModArt name={m.name} />}
+                </div>
                 <button type="button" className="mod-row-main" onClick={() => c && onOpen(m.key)} disabled={!c}>
                   <strong>{m.name}</strong>
                   <span className="muted small">
@@ -120,19 +146,23 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
                     {t('discover.update')}
                   </button>
                 )}
+                <Toggle checked={m.enabled} label={m.name} onChange={(on) => flow.setEnabled(m.key, m.name, on)} />
                 <div className="menu-wrap">
                   <button type="button" className="btn-icon" aria-label={t('mymods.menu')} aria-expanded={menu === m.key} onClick={() => setMenu(menu === m.key ? null : m.key)}>
-                    ⋯
+                    <MoreHorizontal size={18} />
                   </button>
                   {menu === m.key && (
                     <div className="menu" role="menu" onMouseLeave={() => setMenu(null)}>
                       <button type="button" role="menuitem" onClick={() => (setMenu(null), flow.restorePrevious(m.key, m.name))}>
+                        <History size={15} />
                         {t('mymods.restorePrevious')}
                       </button>
                       <button type="button" role="menuitem" onClick={() => (setMenu(null), void api.openModsFolder())}>
+                        <FolderOpen size={15} />
                         {t('mymods.showFolder')}
                       </button>
                       <button type="button" role="menuitem" className="danger" onClick={() => (setMenu(null), flow.remove(m.key, m.name))}>
+                        <Trash2 size={15} />
                         {t('mod.remove')}
                       </button>
                     </div>
@@ -151,6 +181,11 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
           <ul className="mod-list">
             {data.foreign.map((f) => (
               <li key={f.path} className={f.enabled ? 'mod-row' : 'mod-row off'}>
+                
+                <div className="mod-row-main static">
+                  <strong>{f.name}</strong>
+                  <span className="path">{f.path}</span>
+                </div>
                 <Toggle
                   checked={f.enabled}
                   label={f.name}
@@ -161,10 +196,6 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
                       .catch((e) => flow.run('', () => Promise.reject(e)))
                   }
                 />
-                <div className="mod-row-main static">
-                  <strong>{f.name}</strong>
-                  <span className="path">{f.path}</span>
-                </div>
               </li>
             ))}
           </ul>

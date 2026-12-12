@@ -4,7 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { api, toUiError, tr, type CatalogMod, type InstallPlan, type Report, type UiError } from '../api'
 import { Dialog } from '../components/Dialog'
 import { ErrorBox } from '../components/ErrorBox'
-import { BirdConflict, BirdLoading, BirdSuccess } from '../components/Bird'
+import { ConflictIcon, Loading, SuccessIcon } from '../components/Visuals'
 import { useBoot, useInstalled, useRefresh } from '../hooks/data'
 import { useQueryClient } from '@tanstack/react-query'
 import { keys } from '../hooks/data'
@@ -314,7 +314,7 @@ function FlowDialogs({ step, progress, close }: { step: Step; progress: number |
           open
           title={step.title}
           onClose={close}
-          illustration={step.illustration === 'conflict' ? <BirdConflict /> : undefined}
+          illustration={step.illustration === 'conflict' ? <ConflictIcon /> : undefined}
           actions={
             <>
               <button type="button" className="btn-secondary" onClick={close}>
@@ -337,7 +337,7 @@ function FlowDialogs({ step, progress, close }: { step: Step; progress: number |
           open
           title={t('dialogs.conflictTitle')}
           onClose={close}
-          illustration={<BirdConflict />}
+          illustration={<ConflictIcon />}
           actions={
             <>
               <button type="button" className="btn-secondary" onClick={() => step.pick(step.b.key)}>
@@ -355,7 +355,7 @@ function FlowDialogs({ step, progress, close }: { step: Step; progress: number |
     case 'busy':
       return (
         <Dialog open required title={step.label} actions={null}>
-          <BirdLoading label={progress !== null ? t('dialogs.downloading', { percent: progress }) : t('common.loading')} />
+          <Loading label={progress !== null ? t('dialogs.downloading', { percent: progress }) : t('common.loading')} />
           {progress !== null && (
             <div className="progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
               <div style={{ width: `${progress}%` }} />
@@ -369,7 +369,7 @@ function FlowDialogs({ step, progress, close }: { step: Step; progress: number |
           open
           title={step.title}
           onClose={close}
-          illustration={<BirdSuccess />}
+          illustration={<SuccessIcon />}
           actions={
             <button type="button" className="btn-primary" onClick={close} autoFocus>
               {t('common.done')}

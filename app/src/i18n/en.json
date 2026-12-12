@@ -9,7 +9,10 @@
     "settings": "Settings",
     "play": "Play",
     "playWithoutMods": "Play without mods",
-    "game": "Game"
+    "game": "Game",
+    "menu": "Menu",
+    "modsOn_one": "{{count}} mod on",
+    "modsOn_other": "{{count}} mods on"
   },
   "common": {
     "cancel": "Cancel",
@@ -68,7 +71,10 @@
     "empty": "No mods match your search.",
     "offline": "You're offline. This is the mod list from your last visit.",
     "noGame": "Choose your game first, so we can show what works with it.",
-    "by": "by {{author}}"
+    "by": "by {{author}}",
+    "featured": "Featured",
+    "allMods": "All mods",
+    "view": "View"
   },
   "categories": {
     "all": "All",
@@ -98,7 +104,12 @@
     "turnOff": "Turn off",
     "turnOn": "Turn on",
     "remove": "Remove",
-    "notForBuild": "This mod does not work with {{build}}."
+    "notForBuild": "This mod does not work with {{build}}.",
+    "factVersion": "Version",
+    "factUpdated": "Updated",
+    "factSince": "On GitHub since",
+    "factLicense": "License",
+    "factDownloads": "Downloads"
   },
   "mymods": {
     "title": "My mods",
@@ -116,7 +127,10 @@
     "safeModeOn": "Switch my mods back on",
     "gameMissing": "We can't find this game anymore. Was the folder moved?",
     "chooseAgain": "Choose the folder again",
-    "fromSource": "From {{source}}"
+    "fromSource": "From {{source}}",
+    "stats_total": "Installed",
+    "stats_on": "Switched on",
+    "stats_updates": "Updates"
   },
   "settings": {
     "title": "Settings",
@@ -152,7 +166,9 @@
     "copyDiag": "Copy diagnostic info",
     "about": "About",
     "disclaimer": "Not affiliated with Rockstar Games or Take-Two Interactive. Contains no game files. Use only your own legally obtained copy.",
-    "openSource": "AVIary is free and open source (MIT)."
+    "openSource": "AVIary is free and open source (MIT).",
+    "accent": "Accent colour",
+    "appearance": "Appearance"
   },
   "dialogs": {
     "safetyTitle": "Before your first mod",
