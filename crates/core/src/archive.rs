@@ -47,6 +47,68 @@ pub fn is_executable(path: &str) -> bool {
     .any(|ext| lower.ends_with(ext))
 }
 
+/// Programs a curator may let aVIary place (`program` rules) and start: `.exe` only, never scripts.
+pub fn is_program(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// Whether a download is a zip (by its first bytes), as opposed to a single file such as a .dll.
+pub fn is_zip(path: &Path) -> Result<bool> {
+    let mut f = fs::File::open(path).ctx(|| format!("opening {}", path.display()))?;
+    let mut magic = [0u8; 4];
+    let n = f
+        .read(&mut magic)
+        .ctx(|| format!("reading {}", path.display()))?;
+    Ok(n == 4 && (magic == *b"PK\x03\x04" || magic == *b"PK\x05\x06"))
+}
+
+/// The file name a single-file download is stored under: the last part of its URL.
+pub fn single_name(url: &str) -> Result<String> {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let name = path.rsplit('/').next().unwrap_or("").replace("%20", " ");
+    check_relative(&name)
+        .map_err(|why| Error::UnsafeArchive(format!("download name '{name}': {why}")))?;
+    if name.contains('/') || name.is_empty() {
+        return Err(Error::UnsafeArchive(format!("no file name in {url}")));
+    }
+    Ok(name)
+}
+
+fn single_entry(file: &Path, url: &str) -> Result<Entry> {
+    let name = single_name(url)?;
+    if is_game_file(&name) {
+        return Err(Error::UnsafeArchive(format!("'{name}' is a game file")));
+    }
+    let size = fs::metadata(file).ctx(|| file.display().to_string())?.len();
+    if size > MAX_FILE_BYTES {
+        return Err(Error::UnsafeArchive(format!(
+            "'{name}' is larger than {} MB",
+            MAX_FILE_BYTES >> 20
+        )));
+    }
+    Ok(Entry { path: name, size })
+}
+
+/// Like [`list`], but a download that is not a zip counts as one file named after its URL.
+pub fn list_any(file: &Path, url: &str) -> Result<Vec<Entry>> {
+    if is_zip(file)? {
+        list(file)
+    } else {
+        Ok(vec![single_entry(file, url)?])
+    }
+}
+
+/// Like [`extract`], but a download that is not a zip is copied in as one file named after its URL.
+pub fn extract_any(file: &Path, dest: &Path, url: &str) -> Result<Vec<Entry>> {
+    if is_zip(file)? {
+        return extract(file, dest);
+    }
+    let e = single_entry(file, url)?;
+    fs::create_dir_all(dest).ctx(|| format!("creating {}", dest.display()))?;
+    fs::copy(file, dest.join(&e.path)).ctx(|| format!("writing {}", e.path))?;
+    Ok(vec![e])
+}
+
 /// Lists the files in a zip and checks it: no path escapes, no links, no game files, size limits,
 /// no zip bombs, no duplicate names (Windows is case-insensitive), no encrypted entries.
 pub fn list(zip_path: &Path) -> Result<Vec<Entry>> {

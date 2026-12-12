@@ -97,19 +97,27 @@ fn fixture() -> Fixture {
                 InstallRule {
                     from: "bin/xinput1_4.dll".into(),
                     to: "{exe}/xinput1_4.dll".into(),
+                    program: false,
                 },
                 InstallRule {
                     from: "mods/**".into(),
                     to: "{mods}/".into(),
+                    program: false,
                 },
             ],
             keep_on_update: vec![],
+            launch: vec![],
+            installer: None,
+            ini: vec![],
             reviewed: None,
             changelog: None,
             available: true,
         }],
         downloads: None,
         repo_created: None,
+        stars: None,
+        forks: None,
+        external_stats: None,
     };
     let index = Index {
         schema: 1,

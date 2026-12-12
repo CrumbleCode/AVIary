@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use globset::{GlobBuilder, GlobMatcher};
 
-use crate::archive::{Entry, is_executable};
+use crate::archive::{Entry, is_executable, is_program};
 use crate::error::{Error, Result};
 use crate::model::InstallRule;
 use crate::paths::{TokenPath, check_relative};
@@ -92,8 +92,11 @@ pub fn plan(rules: &[InstallRule], entries: &[Entry]) -> Result<Vec<Placement>> 
             let base = glob_base(&pattern).to_lowercase();
             for e in entries {
                 // A folder often carries the author's own helper scripts (an updater, an
-                // installer). A glob never places those; naming one directly is still an error.
-                if !m.is_match(&e.path) || is_executable(&e.path) {
+                // installer). A glob never places those, unless a curator marked the rule `program`
+                // (then `.exe` only); naming one directly without that is still an error.
+                if !m.is_match(&e.path)
+                    || (is_executable(&e.path) && !(rule.program && is_program(&e.path)))
+                {
                     continue;
                 }
                 let lower = e.path.to_lowercase();
@@ -101,7 +104,7 @@ pub fn plan(rules: &[InstallRule], entries: &[Entry]) -> Result<Vec<Placement>> 
                     .strip_prefix(&base)
                     .map(|_| &e.path[base.len()..])
                     .unwrap_or(&e.path);
-                add(&mut out, &e.path, to.join(rest))?;
+                add(&mut out, &e.path, to.join(rest), rule.program)?;
                 matched += 1;
             }
         } else if let Some(e) = entries
@@ -113,7 +116,7 @@ pub fn plan(rules: &[InstallRule], entries: &[Entry]) -> Result<Vec<Placement>> 
             } else {
                 to
             };
-            add(&mut out, &e.path, target)?;
+            add(&mut out, &e.path, target, rule.program)?;
             matched = 1;
         }
         if matched == 0 {
@@ -126,11 +129,18 @@ pub fn plan(rules: &[InstallRule], entries: &[Entry]) -> Result<Vec<Placement>> 
     Ok(out.into_values().collect())
 }
 
-fn add(out: &mut BTreeMap<String, Placement>, from: &str, to: TokenPath) -> Result<()> {
-    if is_executable(from) {
-        return Err(Error::Invalid(format!(
-            "'{from}' is a program or script; aVIary never places those"
-        )));
+fn add(
+    out: &mut BTreeMap<String, Placement>,
+    from: &str,
+    to: TokenPath,
+    programs: bool,
+) -> Result<()> {
+    if is_executable(from) && !(programs && is_program(from)) {
+        return Err(Error::Invalid(if programs {
+            format!("'{from}' is a script; aVIary only places programs (.exe), never scripts")
+        } else {
+            format!("'{from}' is a program; only a rule with \"program\": true may place it")
+        }));
     }
     let key = to.to_string().to_lowercase();
     if let Some(prev) = out.get(&key) {
@@ -166,6 +176,7 @@ mod tests {
         InstallRule {
             from: from.into(),
             to: to.into(),
+            program: false,
         }
     }
 

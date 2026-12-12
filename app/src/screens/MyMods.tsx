@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, toUiError, type InstalledMod } from '../api'
+import { api, toUiError, tr, type InstalledMod } from '../api'
 import { EmptyIcon, Loading, ModArt } from '../components/Visuals'
-import { Download, FolderOpen, History, MoreHorizontal, Trash2, Wrench } from 'lucide-react'
+import { Download, FolderOpen, History, MoreHorizontal, Play, Trash2, Wrench } from 'lucide-react'
 import { ErrorBox } from '../components/ErrorBox'
 import { Toggle } from '../components/Toggle'
 import { useFlow } from '../flow/context'
 import { modStatus, useCatalog, useInstalled, useRefresh } from '../hooks/data'
 
 export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: string) => void; onChooseAgain: () => void; onDiscover: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const installed = useInstalled()
   const catalog = useCatalog()
   const flow = useFlow()
@@ -146,7 +146,26 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
                     {t('discover.update')}
                   </button>
                 )}
-                <Toggle checked={m.enabled} label={m.name} onChange={(on) => flow.setEnabled(m.key, m.name, on)} />
+                {m.enabled &&
+                  (m.programs ?? []).map((p, i) => (
+                    <button
+                      key={p.path}
+                      type="button"
+                      className="btn-secondary small"
+                      title={tr(p.label, i18n.language)}
+                      onClick={() => flow.run(t('common.loading'), () => api.launchProgram(m.key, i))}
+                    >
+                      <Play size={14} />
+                      {tr(p.label, i18n.language)}
+                    </button>
+                  ))}
+                {m.installer ? (
+                  <span className="muted small" title={t('mod.ownInstaller')}>
+                    {t('mymods.ownInstaller')}
+                  </span>
+                ) : (
+                  <Toggle checked={m.enabled} label={m.name} onChange={(on) => flow.setEnabled(m.key, m.name, on)} />
+                )}
                 <div className="menu-wrap">
                   <button type="button" className="btn-icon" aria-label={t('mymods.menu')} aria-expanded={menu === m.key} onClick={() => setMenu(menu === m.key ? null : m.key)}>
                     <MoreHorizontal size={18} />

@@ -137,13 +137,13 @@ pub fn check_entry(m: &ModEntry, known_builds: &[String], file_stem: Option<&str
             p.push(format!("{tag}: asset url must be https"));
         }
         if let Some((owner, repo)) = &owner_repo {
-            let prefix = format!("https://github.com/{owner}/{repo}/releases/download/");
-            if !v
-                .asset
-                .url
-                .to_lowercase()
-                .starts_with(&prefix.to_lowercase())
-            {
+            // A release file, or the source zip of a tag (for script mods that publish no zip).
+            let url = v.asset.url.to_lowercase();
+            let release =
+                format!("https://github.com/{owner}/{repo}/releases/download/").to_lowercase();
+            let tag_zip =
+                format!("https://github.com/{owner}/{repo}/archive/refs/tags/").to_lowercase();
+            if !url.starts_with(&release) && !(url.starts_with(&tag_zip) && url.ends_with(".zip")) {
                 p.push(format!(
                     "{tag}: asset must be a release download from {owner}/{repo}"
                 ));
@@ -163,8 +163,44 @@ pub fn check_entry(m: &ModEntry, known_builds: &[String], file_stem: Option<&str
         if v.asset.size == 0 || v.asset.size > archive::MAX_ARCHIVE_BYTES {
             p.push(format!("{tag}: size must be between 1 byte and 300 MB"));
         }
-        if v.install.is_empty() {
-            p.push(format!("{tag}: needs install rules"));
+        match &v.installer {
+            None if v.install.is_empty() => p.push(format!("{tag}: needs install rules")),
+            Some(_) if !v.install.is_empty() || !v.launch.is_empty() || !v.ini.is_empty() => p
+                .push(format!(
+                    "{tag}: a mod with its own installer has no install rules, launch or ini"
+                )),
+            Some(i) if !archive::is_program(&i.file) => {
+                p.push(format!("{tag}: installer '{}' must be an .exe", i.file))
+            }
+            _ => {}
+        }
+        for l in &v.launch {
+            if !archive::is_program(&l.from) {
+                p.push(format!("{tag}: launch '{}' must be an .exe", l.from));
+            }
+            if !l.label.contains_key("en") {
+                p.push(format!("{tag}: launch '{}' needs an English label", l.from));
+            }
+        }
+        for s in &v.ini {
+            match TokenPath::parse(&s.file) {
+                Ok(t) if !t.rel.to_ascii_lowercase().ends_with(".ini") => {
+                    p.push(format!("{tag}: ini file '{}' must end in .ini", s.file))
+                }
+                Err(e) => p.push(format!("{tag}: ini: {e}")),
+                _ => {}
+            }
+            let bad = |x: &str| x.contains(['\n', '\r', '[', ']', '=', ';']);
+            if s.key.trim().is_empty()
+                || bad(&s.key)
+                || bad(&s.section)
+                || s.value.contains(['\n', '\r'])
+            {
+                p.push(format!(
+                    "{tag}: ini setting '{}' is not a plain key = value",
+                    s.key
+                ));
+            }
         }
         for r in &v.install {
             if let Err(e) = rules::check_rule(r) {
@@ -208,10 +244,26 @@ pub fn check_asset(m: &ModEntry, version: &str, zip: &Path) -> Problems {
         )),
         Err(e) => p.push(e.to_string()),
     }
-    match archive::list(zip) {
+    match archive::list_any(zip, &v.asset.url) {
         Ok(entries) => {
-            if let Err(e) = rules::plan(&v.install, &entries) {
-                p.push(format!("version {version}: {e}"));
+            if let Some(i) = &v.installer {
+                if !entries.iter().any(|e| e.path.eq_ignore_ascii_case(&i.file)) {
+                    p.push(format!(
+                        "version {version}: installer '{}' is not in the download",
+                        i.file
+                    ));
+                }
+            } else {
+                match rules::plan(&v.install, &entries) {
+                    Ok(placed) => {
+                        for l in &v.launch {
+                            if !placed.iter().any(|x| x.from.eq_ignore_ascii_case(&l.from)) {
+                                p.push(format!("version {version}: launch '{}' is not placed by a program rule", l.from));
+                            }
+                        }
+                    }
+                    Err(e) => p.push(format!("version {version}: {e}")),
+                }
             }
         }
         Err(e) => p.push(format!("version {version}: {e}")),

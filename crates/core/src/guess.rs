@@ -71,6 +71,7 @@ pub fn guess(entries: &[Entry]) -> Guess {
             g.rules.push(InstallRule {
                 from: e.path.clone(),
                 to,
+                program: false,
             });
             handled.insert(e.path.clone());
         }
@@ -87,6 +88,7 @@ pub fn guess(entries: &[Entry]) -> Guess {
         g.rules.push(InstallRule {
             from: format!("{mods_prefix}**"),
             to: "{mods}/".into(),
+            program: false,
         });
         for e in entries.iter().filter(|e| {
             e.path
@@ -111,6 +113,7 @@ pub fn guess(entries: &[Entry]) -> Guess {
             g.rules.push(InstallRule {
                 from: format!("{prefix}**"),
                 to: format!("{{exe}}/{dir}/"),
+                program: false,
             });
             for h in hits {
                 handled.insert(h.path.clone());
@@ -126,6 +129,7 @@ pub fn guess(entries: &[Entry]) -> Guess {
         g.rules.push(InstallRule {
             from: e.path.clone(),
             to: "{mods}/".into(),
+            program: false,
         });
         handled.insert(e.path.clone());
         let r = rel(&e.path);
@@ -174,11 +178,13 @@ mod tests {
         ]);
         assert!(g.rules.contains(&InstallRule {
             from: "bin/xinput1_4.dll".into(),
-            to: "{exe}/xinput1_4.dll".into()
+            to: "{exe}/xinput1_4.dll".into(),
+            program: false,
         }));
         assert!(g.rules.contains(&InstallRule {
             from: "mods/**".into(),
-            to: "{mods}/".into()
+            to: "{mods}/".into(),
+            program: false,
         }));
         assert_eq!(g.claims, vec!["{exe}/xinput1_4.dll"]);
         assert!(g.notes.iter().any(|n| n.contains("install.bat")));
@@ -207,7 +213,8 @@ mod tests {
             g.rules,
             vec![InstallRule {
                 from: "camera.asi".into(),
-                to: "{mods}/".into()
+                to: "{mods}/".into(),
+                program: false,
             }]
         );
     }

@@ -113,7 +113,7 @@ pub fn ensure(
     remove_tree(&dir)?;
     let tmp = dir.with_extension("extracting");
     remove_tree(&tmp)?;
-    let entries = match archive::extract(&part, &tmp.join("files")) {
+    let entries = match archive::extract_any(&part, &tmp.join("files"), &asset.url) {
         Ok(e) => e,
         Err(e) => {
             let _ = remove_tree(&tmp);

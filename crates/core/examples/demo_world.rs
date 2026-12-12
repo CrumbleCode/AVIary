@@ -85,9 +85,13 @@ fn entry(dir: &Path, m: &M) -> ModEntry {
                     .map(|(f, t)| InstallRule {
                         from: f.to_string(),
                         to: t.to_string(),
+                        program: false,
                     })
                     .collect(),
                 keep_on_update: vec![],
+                launch: vec![],
+                installer: None,
+                ini: vec![],
                 reviewed: Some(Review {
                     by: "demo".into(),
                     on: "2026-12-10".into(),
@@ -130,6 +134,9 @@ fn entry(dir: &Path, m: &M) -> ModEntry {
         versions,
         downloads: Some(m.downloads),
         repo_created: Some("2026-11-20T00:00:00Z".into()),
+        stars: None,
+        forks: None,
+        external_stats: None,
     }
 }
 

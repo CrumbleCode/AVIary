@@ -122,6 +122,12 @@ export function FlowProvider({ children }: { children: ReactNode }) {
         const toDo = p.steps.filter((s) => s.action !== 'nothing')
         const apply = async (disableFirst: string[]) => {
           const r = await exec(t('dialogs.installing', { mod: name }), () => api.apply(p.steps, disableFirst), go)
+          // Mods that only their own installer can put in place: start it and wait until it closes.
+          for (const k of r?.run_installers ?? []) {
+            const n = p.steps.find((s) => s.key === k)?.name ?? k
+            const ok = await exec(t('dialogs.runInstaller', { mod: n }), () => api.runInstaller(k, false), go)
+            if (ok === undefined) return
+          }
           if (r) succeed(t('dialogs.successTitle'), r, notes, Object.fromEntries(p.steps.map((s) => [s.key, s.name])))
         }
         // Each question is asked in turn: conflict, then not-checked, then helper programs.
@@ -233,8 +239,14 @@ export function FlowProvider({ children }: { children: ReactNode }) {
 
   const remove = useCallback(
     (key: string, name: string) => {
+      const own = installed.data?.state.mods[key]?.installer
       const go = (cascade: boolean) => {
         void (async () => {
+          if (own) {
+            // Its own installer takes it out; aVIary forgets it once that window closes.
+            const ok = await exec(t('dialogs.runUninstaller', { mod: name }), () => api.runInstaller(key, true), () => go(cascade))
+            if (ok === undefined) return
+          }
           const r = await exec(t('common.loading'), () => api.uninstall(key, cascade), () => go(cascade))
           if (r) {
             if (r.changed_files.length) succeed(t('common.done'), r)
@@ -246,14 +258,17 @@ export function FlowProvider({ children }: { children: ReactNode }) {
       setStep({
         kind: 'confirm',
         title: t('dialogs.removeTitle', { mod: name }),
-        text: deps.length
-          ? [t('dialogs.removeText'), t('dialogs.dependentsRemove', { names: deps.map((d) => d.name).join(', ') })]
-          : [t('dialogs.removeText')],
+        text: [
+          ...(own
+            ? [t('dialogs.removeOwnInstaller', { mod: name }), ...(tr(own.uninstall_help, i18n.language) ? [tr(own.uninstall_help, i18n.language)] : [])]
+            : [t('dialogs.removeText')]),
+          ...(deps.length ? [t('dialogs.dependentsRemove', { names: deps.map((d) => d.name).join(', ') })] : []),
+        ],
         yes: deps.length ? t('dialogs.removeAll') : t('common.remove'),
         then: () => go(deps.length > 0),
       })
     },
-    [exec, t, succeed, close, dependents],
+    [exec, t, succeed, close, dependents, installed.data, i18n.language],
   )
 
   const run = useCallback(

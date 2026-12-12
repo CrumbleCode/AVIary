@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
-import { api, latestVersion, compareVersions, type Catalog, type CatalogMod, type Installed, type Fit } from '../api'
+import { api, latestVersion, compareVersions, type Catalog, type CatalogMod, type Installed, type Fit, type ModEntry } from '../api'
 
 export const keys = {
   boot: ['boot'] as const,
@@ -57,4 +57,35 @@ export function unavailable(f: Fit): boolean {
 
 export function buildName(catalog: Catalog | undefined, id: string | undefined): string {
   return catalog?.builds.find((b) => b.id === id)?.name ?? id ?? ''
+}
+
+export type PopTier = 'hot' | 'popular' | 'rising' | 'new' | 'quiet'
+
+export interface Popularity {
+  score: number
+  tier: PopTier
+  stars?: number
+  forks?: number
+  downloads?: number
+  /** For mods that do not live on GitHub: the numbers of the site they live on. */
+  external?: ModEntry['external_stats']
+}
+
+/**
+ * One popularity number from what we know: GitHub downloads, stars and forks, or the numbers of the
+ * site a mod lives on (filled in by a curator). A star or fork weighs more than a download, because
+ * downloads also count updates.
+ */
+export function popularity(e: ModEntry, now = Date.now()): Popularity {
+  const ext = e.external_stats
+  const downloads = e.downloads ?? ext?.downloads
+  const score = (downloads ?? 0) + 15 * (e.stars ?? 0) + 25 * (e.forks ?? 0) + 10 * (ext?.likes ?? 0)
+  const since = e.repo_created ?? e.versions.map((v) => v.released).filter(Boolean).sort()[0]
+  const ageDays = since ? Math.max(1, (now - Date.parse(since)) / 86_400_000) : 365
+  let tier: PopTier = 'quiet'
+  if (score >= 1500) tier = 'hot'
+  else if (score >= 400) tier = 'popular'
+  else if (ageDays <= 10 && score / ageDays >= 25) tier = 'rising'
+  else if (ageDays <= 7) tier = 'new'
+  return { score, tier, stars: e.stars, forks: e.forks, downloads: e.downloads, external: ext }
 }

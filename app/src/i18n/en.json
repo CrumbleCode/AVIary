@@ -113,7 +113,10 @@
     "factSince": "On GitHub since",
     "factLicense": "License",
     "factDownloads": "Downloads",
-    "inOfficialList": "In the aVIary list: open source, the download is checked file by file and holds no installers or game files. Not tried in the game yet."
+    "inOfficialList": "In the aVIary list: open source, the download is checked file by file and holds no installers or game files. Not tried in the game yet.",
+    "ownInstaller": "This mod was put in place by its own installer. It cannot be switched on and off; removing it opens that installer.",
+    "installerNote": "This mod comes with its own installer. aVIary downloads and checks it, then starts it for you. It cannot be switched on and off, but it can be removed.",
+    "programNote": "Once installed you can open {{programs}} here with one click."
   },
   "mymods": {
     "title": "My mods",
@@ -134,7 +137,8 @@
     "fromSource": "From {{source}}",
     "stats_total": "Installed",
     "stats_on": "Switched on",
-    "stats_updates": "Updates"
+    "stats_updates": "Updates",
+    "ownInstaller": "Own installer"
   },
   "settings": {
     "title": "Settings",
@@ -207,7 +211,10 @@
     "updated": "{{mod}} is up to date",
     "gameOpenTitle": "Close your game first",
     "likelyText": "{{mod}} works with {{via}}. Your game is from the same family, so it should work too.",
-    "madeForText": "{{mod}} was made for {{builds}}. It may work with your game, but nobody has tried yet."
+    "madeForText": "{{mod}} was made for {{builds}}. It may work with your game, but nobody has tried yet.",
+    "runInstaller": "The installer of {{mod}} is open. Finish it in its own window.",
+    "runUninstaller": "The installer of {{mod}} is open to remove it. Finish in that window.",
+    "removeOwnInstaller": "{{mod}} has its own installer. aVIary opens it now to remove the mod."
   },
   "errors": {
     "game_running": "Your game is still open. Close it first, then we'll continue.",
@@ -248,5 +255,21 @@
     "impossibleHelp": "This mod (or a helper it needs) has to sit next to the game program. {{build}} keeps that program inside the game folder, which aVIary never changes.",
     "untestedHelp": "Nobody has confirmed this mod on {{build}} or a build from its family yet.",
     "madeForHelp": "Made and tested for {{builds}}, which load mods differently than {{build}}. It may still work."
+  },
+  "pop": {
+    "title": "Popularity",
+    "hot": "Very popular",
+    "popular": "Popular",
+    "rising": "Rising fast",
+    "new": "New",
+    "quiet": "Not much used yet",
+    "explain": "From GitHub: downloads, stars and forks. For mods outside GitHub: the numbers of the site they live on.",
+    "stars": "{{n}} stars on GitHub",
+    "downloads": "{{n}} downloads",
+    "likes": "{{n}} likes",
+    "starsLabel": "Stars",
+    "forksLabel": "Forks",
+    "onSite": "On {{site}}",
+    "externalHelp": "Numbers from {{site}}, checked on {{date}}."
   }
 }

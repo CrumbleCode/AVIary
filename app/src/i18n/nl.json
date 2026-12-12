@@ -113,7 +113,10 @@
     "factSince": "Op GitHub sinds",
     "factLicense": "Licentie",
     "factDownloads": "Downloads",
-    "inOfficialList": "In de aVIary-lijst: open source, de download is bestand per bestand nagekeken en bevat geen installers of spelbestanden. Nog niet in het spel geprobeerd."
+    "inOfficialList": "In de aVIary-lijst: open source, de download is bestand per bestand nagekeken en bevat geen installers of spelbestanden. Nog niet in het spel geprobeerd.",
+    "ownInstaller": "Deze mod is geplaatst door zijn eigen installer. Aan- en uitzetten kan niet; verwijderen opent die installer.",
+    "installerNote": "Deze mod komt met een eigen installer. aVIary downloadt en controleert hem en start hem dan voor je. Aan- en uitzetten kan bij deze mod niet, verwijderen wel.",
+    "programNote": "Na het installeren kan je {{programs}} hier met één klik openen."
   },
   "mymods": {
     "title": "Mijn mods",
@@ -134,7 +137,8 @@
     "fromSource": "Van {{source}}",
     "stats_total": "Geïnstalleerd",
     "stats_on": "Aan",
-    "stats_updates": "Updates"
+    "stats_updates": "Updates",
+    "ownInstaller": "Eigen installer"
   },
   "settings": {
     "title": "Instellingen",
@@ -207,7 +211,10 @@
     "updated": "{{mod}} is bijgewerkt",
     "gameOpenTitle": "Sluit eerst je spel",
     "likelyText": "{{mod}} werkt met {{via}}. Jouw spel is uit dezelfde familie, dus het zou ook moeten werken.",
-    "madeForText": "{{mod}} is gemaakt voor {{builds}}. Misschien werkt hij met jouw spel, maar niemand heeft het al geprobeerd."
+    "madeForText": "{{mod}} is gemaakt voor {{builds}}. Misschien werkt hij met jouw spel, maar niemand heeft het al geprobeerd.",
+    "runInstaller": "De installer van {{mod}} is open. Rond hem af in zijn eigen venster.",
+    "runUninstaller": "De installer van {{mod}} is open om hem te verwijderen. Rond het af in dat venster.",
+    "removeOwnInstaller": "{{mod}} heeft een eigen installer. aVIary opent die nu om de mod te verwijderen."
   },
   "errors": {
     "game_running": "Je spel staat nog open. Sluit het eerst, dan gaan we verder.",
@@ -248,5 +255,21 @@
     "impossibleHelp": "Deze mod (of een hulpprogramma dat hij nodig heeft) moet naast het spelprogramma staan. {{build}} houdt dat programma in de spelmap, en daar verandert aVIary nooit iets.",
     "untestedHelp": "Niemand heeft deze mod al bevestigd op {{build}} of een build uit dezelfde familie.",
     "madeForHelp": "Gemaakt en getest voor {{builds}}, die mods anders laden dan {{build}}. Misschien werkt hij toch."
+  },
+  "pop": {
+    "title": "Populariteit",
+    "hot": "Heel populair",
+    "popular": "Populair",
+    "rising": "Stijgt snel",
+    "new": "Nieuw",
+    "quiet": "Nog weinig gebruikt",
+    "explain": "Op basis van GitHub: downloads, sterren en forks. Voor mods buiten GitHub: de cijfers van de site waar ze staan.",
+    "stars": "{{n}} sterren op GitHub",
+    "downloads": "{{n}} downloads",
+    "likes": "{{n}} likes",
+    "starsLabel": "Sterren",
+    "forksLabel": "Forks",
+    "onSite": "Op {{site}}",
+    "externalHelp": "Cijfers van {{site}}, nagekeken op {{date}}."
   }
 }

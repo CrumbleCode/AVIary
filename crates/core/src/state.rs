@@ -53,6 +53,45 @@ pub struct InstalledMod {
     pub installed_at: String,
     #[serde(default)]
     pub how_to_use: BTreeMap<String, String>,
+    /// Programs of the mod that aVIary may start (each one of `files`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<ProgramRecord>,
+    /// Set for a mod that its own installer put in place; it has no `files`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer: Option<InstallerRecord>,
+    /// ini values this mod set while it is on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ini: Vec<IniRecord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProgramRecord {
+    pub label: BTreeMap<String, String>,
+    pub path: TokenPath,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InstallerRecord {
+    /// Path inside the library copy of this version.
+    pub file: String,
+    #[serde(default)]
+    pub uninstall_args: Vec<String>,
+    #[serde(default)]
+    pub uninstall_help: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IniRecord {
+    pub file: TokenPath,
+    #[serde(default)]
+    pub section: String,
+    pub key: String,
+    pub value: String,
+    /// What was there before (`None`: the key was missing). Only meaningful while `applied`.
+    #[serde(default)]
+    pub previous: Option<String>,
+    #[serde(default)]
+    pub applied: bool,
 }
 
 /// Mods that "Play without mods" switched off, to switch back on later.

@@ -57,9 +57,13 @@ fn version(v: &str, asset: Asset, install: &[(&str, &str)], keep: &[&str]) -> Mo
             .map(|(f, t)| InstallRule {
                 from: (*f).into(),
                 to: (*t).into(),
+                program: false,
             })
             .collect(),
         keep_on_update: keep.iter().map(|s| s.to_string()).collect(),
+        launch: vec![],
+        installer: None,
+        ini: vec![],
         reviewed: None,
         changelog: None,
         available: true,
@@ -107,6 +111,9 @@ fn entry(
             versions,
             downloads: None,
             repo_created: None,
+            stars: None,
+            forks: None,
+            external_stats: None,
         },
     }
 }
@@ -684,4 +691,165 @@ fn moved_build_folder_is_reported() {
         "folder_missing"
     );
     assert!(w.engine.repair(t).unwrap().roots_missing);
+}
+
+#[test]
+fn programs_ini_single_files_and_installers() {
+    let mut w = World::new("larpcity");
+    let z = w.root.join("zips");
+    // A co-op mod: a dll for the mods folder plus its launcher program and a helper script.
+    let coop = zip(
+        &z.join("coop.zip"),
+        &[
+            ("coop/coop.dll", b"coop"),
+            ("coop/coop-launcher.exe", b"MZ launcher"),
+            ("coop/host.bat", b"echo never"),
+        ],
+    );
+    let mut coop_v = version("1.0.0", coop, &[], &[]);
+    coop_v.install = vec![
+        InstallRule {
+            from: "coop/*.dll".into(),
+            to: "{mods}/".into(),
+            program: false,
+        },
+        InstallRule {
+            from: "coop/coop-launcher.exe".into(),
+            to: "{mods}/".into(),
+            program: true,
+        },
+    ];
+    coop_v.launch = vec![Launch {
+        from: "coop/coop-launcher.exe".into(),
+        label: text("Open co-op"),
+    }];
+    // A script mod that needs a value in VISE's ini.
+    let patrol = zip(
+        &z.join("patrol.zip"),
+        &[("scripts/patrol.luau", b"-- patrol")],
+    );
+    let mut patrol_v = version("1.0.0", patrol, &[("scripts/**", "{exe}/scripts/")], &[]);
+    patrol_v.ini = vec![IniSetting {
+        file: "{exe}/vise.ini".into(),
+        section: "vise".into(),
+        key: "max_source_bytes".into(),
+        value: "262144".into(),
+    }];
+    // A single dll download (not a zip).
+    let dll = z.join("dxgi.dll");
+    fs::write(&dll, b"MZ ultrawide").unwrap();
+    let uw = Asset {
+        url: file_url(&dll),
+        sha256: sha256_file(&dll).unwrap(),
+        size: fs::metadata(&dll).unwrap().len(),
+    };
+    // A mod only its own installer can place: a single .exe download.
+    let setup = z.join("Radio-Setup.exe");
+    fs::write(&setup, b"MZ setup").unwrap();
+    let mut radio_v = version(
+        "2.0.0",
+        Asset {
+            url: file_url(&setup),
+            sha256: sha256_file(&setup).unwrap(),
+            size: fs::metadata(&setup).unwrap().len(),
+        },
+        &[],
+        &[],
+    );
+    radio_v.installer = Some(Installer {
+        file: "Radio-Setup.exe".into(),
+        install_args: vec![],
+        uninstall_args: vec!["-Uninstall".into()],
+        uninstall_help: Text::new(),
+    });
+    w.catalog.mods.extend([
+        entry("coop", ModKind::Mod, &[], &[], vec![coop_v]),
+        entry("patrol", ModKind::Mod, &[], &["vise"], vec![patrol_v]),
+        entry(
+            "ultrawide",
+            ModKind::Mod,
+            &[],
+            &[],
+            vec![version("0.1.0", uw, &[("dxgi.dll", "{exe}/")], &[])],
+        ),
+        entry("radio", ModKind::Mod, &[], &[], vec![radio_v]),
+    ]);
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let before = snapshot(&w.builds_dir());
+    let exe_dir = w.install.exe_dir();
+    let mods_dir = exe_dir.join("mods");
+    for key in ["coop", "patrol", "ultrawide", "radio"] {
+        let plan = w.engine.plan_install(t, &w.catalog, key, None).unwrap();
+        assert!(plan.blocked.is_none(), "{key}: {:?}", plan.blocked);
+        let r = w
+            .engine
+            .apply(t, &w.catalog, &plan.steps, &[], &noop)
+            .unwrap();
+        assert_eq!(
+            r.run_installers,
+            if key == "radio" {
+                vec!["radio"]
+            } else {
+                vec![]
+            }
+        );
+    }
+
+    // The program is placed and can be started; the script never is.
+    assert!(mods_dir.join("coop-launcher.exe").is_file());
+    assert!(!mods_dir.join("host.bat").exists());
+    let p = w.engine.program(t, "coop", 0).unwrap();
+    assert_eq!(p.path, mods_dir.join("coop-launcher.exe"));
+    // A changed program is refused.
+    fs::write(mods_dir.join("coop-launcher.exe"), b"MZ evil").unwrap();
+    assert_eq!(
+        w.engine.program(t, "coop", 0).unwrap_err().kind(),
+        "invalid"
+    );
+    fs::write(mods_dir.join("coop-launcher.exe"), b"MZ launcher").unwrap();
+    // Switched off, it cannot be started.
+    w.engine.set_enabled(t, "coop", false, false, &[]).unwrap();
+    assert!(w.engine.program(t, "coop", 0).is_err());
+    w.engine.set_enabled(t, "coop", true, false, &[]).unwrap();
+
+    // The ini value is set while the mod is on and taken out when it is off.
+    let ini = || fs::read_to_string(exe_dir.join("vise.ini")).unwrap();
+    assert!(ini().contains("max_source_bytes = 262144"), "{}", ini());
+    w.engine
+        .set_enabled(t, "patrol", false, false, &[])
+        .unwrap();
+    assert!(!ini().contains("max_source_bytes"), "{}", ini());
+    w.engine.set_enabled(t, "patrol", true, false, &[]).unwrap();
+    assert!(ini().contains("max_source_bytes = 262144"));
+
+    // The single dll landed under its own name.
+    assert_eq!(fs::read(exe_dir.join("dxgi.dll")).unwrap(), b"MZ ultrawide");
+
+    // The installer mod places nothing, cannot be switched, and its installer comes from the library.
+    let st = w.engine.state(t).unwrap();
+    assert!(st.mods["radio"].files.is_empty() && st.mods["radio"].installer.is_some());
+    assert_eq!(
+        w.engine
+            .set_enabled(t, "radio", false, false, &[])
+            .unwrap_err()
+            .kind(),
+        "invalid"
+    );
+    let un = w.engine.installer(t, &w.catalog, "radio", true).unwrap();
+    assert_eq!(un.args, vec!["-Uninstall"]);
+    assert_eq!(fs::read(&un.path).unwrap(), b"MZ setup");
+    // Safe mode leaves it alone.
+    w.engine.safe_mode_on(t).unwrap();
+    assert!(w.engine.state(t).unwrap().mods["radio"].enabled);
+    w.engine.safe_mode_off(t).unwrap();
+
+    // Everything out again: the folder is exactly as before (vise.ini went with VISE).
+    for key in ["radio", "ultrawide", "coop", "vise"] {
+        w.engine.uninstall(t, key, true).unwrap();
+    }
+    assert_eq!(snapshot(&w.builds_dir()), before);
 }

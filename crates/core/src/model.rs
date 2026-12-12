@@ -117,6 +117,14 @@ pub struct ModEntry {
     /// Filled in by CI: when the mod's repo was created (trust panel).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo_created: Option<String>,
+    /// Filled in by CI: GitHub stars and forks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stars: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forks: Option<u64>,
+    /// For mods not on GitHub: numbers from the site they live on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_stats: Option<ExternalStats>,
 }
 
 impl ModEntry {
@@ -177,6 +185,12 @@ pub struct ModVersion {
     pub install: Vec<InstallRule>,
     #[serde(default)]
     pub keep_on_update: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launch: Vec<Launch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installer: Option<Installer>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ini: Vec<IniSetting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed: Option<Review>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -200,6 +214,10 @@ fn yes() -> bool {
     true
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 fn is_true(b: &bool) -> bool {
     *b
 }
@@ -216,6 +234,60 @@ pub struct Asset {
 pub struct InstallRule {
     pub from: String,
     pub to: String,
+    /// The rule may place programs (`.exe` only; never scripts). Set by a curator, never guessed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub program: bool,
+}
+
+/// A program of the mod that aVIary can start with a button, once it is placed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Launch {
+    /// Path inside the archive; a `program` rule must place it.
+    pub from: String,
+    /// Button text, e.g. `{ "en": "Open VI-MP" }`.
+    pub label: Text,
+}
+
+/// A mod that only its own installer can put in place. aVIary downloads and checks it, starts it,
+/// and starts it again to take the mod out. Used only when the files cannot be placed directly.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Installer {
+    /// The installer inside the download (for a single-file download: its file name).
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub install_args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uninstall_args: Vec<String>,
+    /// What to press in the installer to take the mod out, when it has no uninstall switch.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub uninstall_help: Text,
+}
+
+/// One `key = value` a mod needs in an ini file of another mod (e.g. `vise.ini`). Set when the mod
+/// is switched on, put back when it is switched off or removed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IniSetting {
+    /// Token path of the ini file, e.g. `{exe}/vise.ini`.
+    pub file: String,
+    #[serde(default)]
+    pub section: String,
+    pub key: String,
+    pub value: String,
+}
+
+/// Popularity numbers from a site other than GitHub, filled in by a curator.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExternalStats {
+    /// Site name as shown, e.g. "Nexus Mods".
+    pub site: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downloads: Option<u64>,
+    /// Likes, endorsements or upvotes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub likes: Option<u64>,
+    /// Date the numbers were read (YYYY-MM-DD).
+    pub checked: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

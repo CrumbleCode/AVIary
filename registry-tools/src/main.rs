@@ -335,6 +335,8 @@ fn build_index(dir: &Path, out: &Path, stats: bool) -> Res<()> {
                     &format!("https://api.github.com/repos/{o}/{r}"),
                 ) {
                     m.repo_created = repo["created_at"].as_str().map(str::to_string);
+                    m.stars = repo["stargazers_count"].as_u64();
+                    m.forks = repo["forks_count"].as_u64();
                 }
                 if let Ok(rels) = gh_json::<Vec<GhRelease>>(
                     &http,
@@ -448,7 +450,12 @@ fn draft(
                     &format!("https://api.github.com/repos/{owner}/{name}/releases/latest"),
                 )?,
             };
-            let a = pick_asset(&rel.assets, asset_pref).ok_or("the release has no .zip file")?;
+            // An exact asset name (e.g. a single dxgi.dll or an installer .exe) wins over the zip guess.
+            let exact =
+                asset_pref.and_then(|p| rel.assets.iter().find(|a| a.name.eq_ignore_ascii_case(p)));
+            let a = exact
+                .or_else(|| pick_asset(&rel.assets, asset_pref))
+                .ok_or("the release has no .zip file (name a single file with --asset)")?;
             http.download(
                 &a.browser_download_url,
                 &[],
@@ -482,7 +489,7 @@ fn draft(
             )
         }
     };
-    let entries = archive::list(&zip_path).map_err(err)?;
+    let entries = archive::list_any(&zip_path, &asset_url).map_err(err)?;
     let g = guess(&entries);
     let sha = crypto::sha256_file(&zip_path).map_err(err)?;
     let size = fs::metadata(&zip_path).map_err(err)?.len();
@@ -546,6 +553,9 @@ fn draft(
             builds: BTreeMap::new(),
             install: g.rules.clone(),
             keep_on_update: vec![],
+            launch: vec![],
+            installer: None,
+            ini: vec![],
             reviewed: None,
             changelog: (!notes.trim().is_empty())
                 .then(|| Text::from([("en".to_string(), notes.chars().take(2000).collect())])),
@@ -553,6 +563,9 @@ fn draft(
         }],
         downloads: None,
         repo_created: None,
+        stars: None,
+        forks: None,
+        external_stats: None,
     };
     let _ = fs::remove_file(&tmp);
     let json = serde_json::to_string_pretty(&entry).map_err(err)?;

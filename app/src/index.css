@@ -350,3 +350,12 @@ button.choice:hover .choice-cta { color: var(--accent-text); }
 .card.unavailable:hover { opacity: 0.8; }
 .show-all { display: flex; justify-content: center; margin: 20px 0 8px; }
 .fit-note { margin: 10px 0 0; font-size: 13.5px; color: var(--text-2); max-width: 640px; }
+
+/* Popularity on cards and the mod page */
+.popularity { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-3); min-width: 0; }
+.pop-num { display: inline-flex; align-items: center; gap: 4px; }
+.pop-tier { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 11.5px; padding: 2px 7px; border-radius: 999px; border: 1px solid transparent; }
+.pop-tier.hot { color: var(--accent); background: rgb(255 106 77 / 0.12); border-color: rgb(255 106 77 / 0.28); }
+.pop-tier.popular { color: var(--success, #3ddc97); background: rgb(61 220 151 / 0.1); border-color: rgb(61 220 151 / 0.24); }
+.pop-tier.rising { color: var(--info); background: rgb(92 184 255 / 0.1); border-color: rgb(92 184 255 / 0.22); }
+.facts li span svg { vertical-align: -2px; }

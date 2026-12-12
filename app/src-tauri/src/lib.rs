@@ -416,6 +416,59 @@ async fn uninstall(app: AppState<'_>, key: String, cascade: bool) -> Res<Report>
     .await
 }
 
+/// Starts one of a mod's own programs (a co-op launcher, a companion app). Only a file aVIary placed
+/// for that mod and that is unchanged since; it runs from its own folder and aVIary does not wait.
+#[tauri::command]
+async fn launch_program(app: AppState<'_>, key: String, index: usize) -> Res<()> {
+    let app = app.inner().clone();
+    blocking(move || {
+        let s = lock(&app.session);
+        let builds = s.builds_offline();
+        let t = s.target(&builds, None)?;
+        let p = s.engine.program(t, &key, index)?;
+        drop(s);
+        log::info!("starting a program of {key}");
+        spawn(&p).map(|_| ())
+    })
+    .await
+}
+
+/// Runs the installer of a mod that only its own installer can put in place, and waits until the
+/// user closes it. Returns its exit code (`None` when Windows gives none).
+#[tauri::command]
+async fn run_installer(app: AppState<'_>, key: String, uninstall: bool) -> Res<Option<i32>> {
+    let app = app.inner().clone();
+    blocking(move || {
+        let cat = catalog_for(&app, false);
+        let s = lock(&app.session);
+        let builds = cat.builds.clone();
+        let t = s.target(&builds, None)?;
+        let p = s.engine.installer(t, &cat, &key, uninstall)?;
+        drop(s);
+        log::info!("running the installer of {key} (uninstall: {uninstall})");
+        let status = spawn(&p)?
+            .wait()
+            .map_err(|e| UiError::from(e.to_string()))?;
+        Ok(status.code())
+    })
+    .await
+}
+
+fn spawn(p: &aviary_core::engine::RunProgram) -> Res<std::process::Child> {
+    let mut cmd = std::process::Command::new(&p.path);
+    cmd.args(&p.args);
+    if let Some(dir) = p.path.parent() {
+        cmd.current_dir(dir);
+    }
+    cmd.spawn().map_err(|e| {
+        if e.raw_os_error() == Some(740) {
+            UiError::from("This program asks for administrator rights, which aVIary does not give. Start it yourself from its folder if you trust it.".to_string())
+        } else {
+            UiError::from(e.to_string())
+        }
+    })
+}
+
 #[tauri::command]
 async fn set_foreign_enabled(app: AppState<'_>, path: String, enabled: bool) -> Res<()> {
     let app = app.inner().clone();
@@ -828,6 +881,8 @@ pub fn run() {
             update_mod,
             previous_version,
             uninstall,
+            launch_program,
+            run_installer,
             set_foreign_enabled,
             safe_mode,
             fix,

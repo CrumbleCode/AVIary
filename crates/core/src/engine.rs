@@ -18,7 +18,10 @@ use crate::model::{BuildDef, ModKind, ModVersion, compare_versions, localized};
 use crate::net::{Http, Progress};
 use crate::paths::{DataDirs, RootToken, Roots, TokenPath};
 use crate::rules::{self, Placement};
-use crate::state::{BackupRecord, FileRecord, InstallState, InstalledMod, SafeMode, off_path};
+use crate::state::{
+    BackupRecord, FileRecord, IniRecord, InstallState, InstalledMod, InstallerRecord,
+    ProgramRecord, SafeMode, off_path,
+};
 use crate::tx::{self, Recovery, Tx};
 
 /// Tells whether game processes are running.
@@ -150,6 +153,16 @@ pub struct Report {
     /// Manually placed files moved aside to make room.
     pub backed_up: Vec<String>,
     pub how_to_use: BTreeMap<String, BTreeMap<String, String>>,
+    /// Mods whose own installer must run now (the app starts it and waits).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run_installers: Vec<String>,
+}
+
+/// A program aVIary may start for the user, checked against what was installed.
+#[derive(Debug, Clone, Serialize)]
+pub struct RunProgram {
+    pub path: PathBuf,
+    pub args: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -579,6 +592,9 @@ impl Engine {
                     report
                         .how_to_use
                         .insert(s.key.clone(), m.how_to_use.clone());
+                    if m.installer.is_some() {
+                        report.run_installers.push(s.key.clone());
+                    }
                     state.mods.insert(s.key.clone(), m);
                     report.done.push(format!(
                         "{}:{}",
@@ -648,6 +664,12 @@ impl Engine {
             .get(key)
             .cloned()
             .ok_or_else(|| Error::NotFound(key.into()))?;
+        if m.installer.is_some() {
+            return Err(Error::Invalid(format!(
+                "{} was put in place by its own installer and cannot be switched off; remove it instead",
+                m.name
+            )));
+        }
         if enabled {
             // Helpers it needs come on too.
             for r in m.requires.clone() {
@@ -1069,12 +1091,93 @@ impl Engine {
     }
 
     /// Where the "Play" button should point: the build's own launcher when known.
+    /// One of a mod's programs, ready to start: only a file aVIary placed for that mod, while the
+    /// mod is on, and only if it is still the exact file that was placed.
+    pub fn program(&self, t: Target, key: &str, index: usize) -> Result<RunProgram> {
+        let roots = self.check_roots(t)?;
+        let state = self.state(t)?;
+        let m = state
+            .mods
+            .get(key)
+            .ok_or_else(|| Error::NotFound(key.into()))?;
+        if !m.enabled {
+            return Err(Error::Invalid(format!("{} is switched off", m.name)));
+        }
+        let p = m
+            .programs
+            .get(index)
+            .ok_or_else(|| Error::NotFound(format!("program {index} of {key}")))?;
+        let f = m
+            .files
+            .iter()
+            .find(|f| f.path == p.path)
+            .ok_or_else(|| Error::NotFound(p.path.to_string()))?;
+        let path = p.path.resolve(&roots);
+        if !crate::archive::is_program(&path.to_string_lossy()) || sha256_file(&path)? != f.sha256 {
+            return Err(Error::Invalid(format!(
+                "{} changed since aVIary placed it; repair or reinstall {} first",
+                p.path, m.name
+            )));
+        }
+        Ok(RunProgram { path, args: vec![] })
+    }
+
+    /// The installer of a mod that its own installer puts in place, from aVIary's checked library
+    /// copy: to install (`uninstall` false, the version in the catalog) or to take it out.
+    pub fn installer(
+        &self,
+        t: Target,
+        catalog: &Catalog,
+        key: &str,
+        uninstall: bool,
+    ) -> Result<RunProgram> {
+        let state = self.state(t)?;
+        let m = state
+            .mods
+            .get(key)
+            .ok_or_else(|| Error::NotFound(key.into()))?;
+        let rec = m
+            .installer
+            .as_ref()
+            .ok_or_else(|| Error::Invalid(format!("{} has no installer", m.name)))?;
+        let item = library::get(&self.dirs, key, &m.version)
+            .ok_or_else(|| Error::NotFound(format!("the download of {} {}", m.name, m.version)))?;
+        let path = item.file(&rec.file);
+        let want = item
+            .meta
+            .file_hashes
+            .get(&rec.file)
+            .cloned()
+            .unwrap_or_default();
+        if !archive_is_program(&rec.file) || want.is_empty() || sha256_file(&path)? != want {
+            return Err(Error::Invalid(format!(
+                "the installer of {} is not the file aVIary checked",
+                m.name
+            )));
+        }
+        let args = if uninstall {
+            rec.uninstall_args.clone()
+        } else {
+            catalog
+                .get(key)
+                .and_then(|cm| cm.entry.version(&m.version))
+                .and_then(|v| v.installer.as_ref())
+                .map(|i| i.install_args.clone())
+                .unwrap_or_default()
+        };
+        Ok(RunProgram { path, args })
+    }
+
     pub fn play_target(&self, t: Target) -> Option<PathBuf> {
         let play = t.build.play.as_ref()?;
         let roots = t.roots();
         let p = crate::paths::expand_build_template(&play.path, &roots.exe, &roots.root);
         p.is_file().then_some(p)
     }
+}
+
+fn archive_is_program(p: &str) -> bool {
+    crate::archive::is_program(p)
 }
 
 /// The targets a version will claim, known before download: claimed files and literal `to` paths.
@@ -1132,8 +1235,12 @@ fn check_enable_conflicts(state: &InstallState, m: &InstalledMod) -> Result<()> 
 /// Renames a mod's files to/from `.off`, checking each file's hash. Returns files left alone.
 fn toggle(tx: &mut Tx, roots: &Roots, m: &mut InstalledMod, enable: bool) -> Result<Vec<String>> {
     let mut skipped = vec![];
-    if m.enabled == enable {
+    // A mod its own installer put in place cannot be switched; it stays as it is.
+    if m.enabled == enable || m.installer.is_some() {
         return Ok(skipped);
+    }
+    if !enable {
+        crate::ini::apply(tx, roots, &mut m.ini, false)?;
     }
     for f in &m.files {
         let on = f.path.resolve(roots);
@@ -1156,6 +1263,9 @@ fn toggle(tx: &mut Tx, roots: &Roots, m: &mut InstalledMod, enable: bool) -> Res
         }
         tx.mv(from, to)?;
     }
+    if enable {
+        crate::ini::apply(tx, roots, &mut m.ini, true)?;
+    }
     m.enabled = enable;
     Ok(skipped)
 }
@@ -1170,6 +1280,8 @@ fn remove_files(
     keep: &HashSet<String>,
 ) -> Result<Vec<String>> {
     let mut changed = vec![];
+    let mut ini = m.ini.clone();
+    crate::ini::apply(tx, roots, &mut ini, false)?;
     for f in &m.files {
         if keep.contains(&lower(&f.path)) {
             continue;
@@ -1287,6 +1399,23 @@ fn deploy(
     keep: &HashSet<String>,
     report: &mut Report,
 ) -> Result<InstalledMod> {
+    if let Some(i) = &v.installer {
+        if !item.file(&i.file).is_file() {
+            return Err(Error::Invalid(format!(
+                "the installer of {} is not in its download",
+                cm.entry.name
+            )));
+        }
+        let mut m = record(cm, v, enabled, vec![], vec![]);
+        m.installer = Some(InstallerRecord {
+            file: i.file.clone(),
+            uninstall_args: i.uninstall_args.clone(),
+            uninstall_help: i.uninstall_help.clone(),
+        });
+        // Only its installer knows what it changes: there is nothing to switch off.
+        m.enabled = true;
+        return Ok(m);
+    }
     let (rules_used, mut claims): (Vec<_>, Vec<TokenPath>) = if v.install.is_empty() {
         let g = guess(&item.meta.entries);
         if g.uncertain {
@@ -1419,6 +1548,50 @@ fn deploy(
             size,
         });
     }
+    claims.sort();
+    claims.dedup();
+    let mut m = record(cm, v, enabled, files, claims);
+    m.programs = v
+        .launch
+        .iter()
+        .filter_map(|l| {
+            m.files
+                .iter()
+                .find(|f| f.from.eq_ignore_ascii_case(&l.from))
+                .map(|f| ProgramRecord {
+                    label: l.label.clone(),
+                    path: f.path.clone(),
+                })
+        })
+        .collect();
+    m.ini = v
+        .ini
+        .iter()
+        .filter_map(|s| {
+            Some(IniRecord {
+                file: TokenPath::parse(&s.file).ok()?,
+                section: s.section.clone(),
+                key: s.key.clone(),
+                value: s.value.clone(),
+                previous: None,
+                applied: false,
+            })
+        })
+        .collect();
+    if enabled {
+        crate::ini::apply(tx, roots, &mut m.ini, true)?;
+    }
+    Ok(m)
+}
+
+/// The state record of a mod about to be placed (files and claims already worked out).
+fn record(
+    cm: &CatalogMod,
+    v: &ModVersion,
+    enabled: bool,
+    files: Vec<FileRecord>,
+    claims: Vec<TokenPath>,
+) -> InstalledMod {
     let requires = cm
         .entry
         .requires
@@ -1442,9 +1615,7 @@ fn deploy(
             how.insert(lang.to_string(), s.to_string());
         }
     }
-    claims.sort();
-    claims.dedup();
-    Ok(InstalledMod {
+    InstalledMod {
         key: cm.key.clone(),
         id: cm.entry.id.clone(),
         name: cm.entry.name.clone(),
@@ -1462,5 +1633,8 @@ fn deploy(
             .collect(),
         installed_at: now(),
         how_to_use: how,
-    })
+        programs: vec![],
+        installer: None,
+        ini: vec![],
+    }
 }

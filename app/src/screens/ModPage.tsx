@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, BookOpen, Download, ExternalLink, History, Puzzle, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
+import { ArrowLeft, BookOpen, Download, ExternalLink, History, Play, Puzzle, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import { api, latestVersion, tr } from '../api'
 import { buildName, modFit, modStatus, useCatalog, useInstalled } from '../hooks/data'
 import { useFlow } from '../flow/context'
 import { TrustBadges } from './Discover'
 import { Toggle } from '../components/Toggle'
 import { ModArt } from '../components/Visuals'
+import { PopularityFacts } from '../components/Popularity'
 
 /** Release notes from GitHub are markdown; show them as clean text (never as HTML). */
 function plain(md: string): string {
@@ -66,6 +67,10 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
         {fit.fit === 'likely' && <p className="fit-note">{t('fit.likelyHelp', { via: fit.via, build })}</p>}
         {fit.fit === 'made_for' && <p className="fit-note">{t('fit.madeForHelp', { builds: fit.builds.join(', '), build })}</p>}
         {fit.fit === 'untested' && <p className="fit-note">{t('fit.untestedHelp', { build })}</p>}
+        {v?.installer && !im && <p className="fit-note">{t('mod.installerNote')}</p>}
+        {(v?.launch?.length ?? 0) > 0 && !im && (
+          <p className="fit-note">{t('mod.programNote', { programs: v!.launch!.map((l) => tr(l.label, lang)).join(', ') })}</p>
+        )}
         <div className="mod-actions">
           {blocked && !im ? (
             <p className="note">{blocked}</p>
@@ -82,10 +87,26 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
           ) : null}
           {im && (
             <>
-              <span className="row">
-                <Toggle checked={im.enabled} label={e.name} onChange={(on) => flow.setEnabled(im.key, im.name, on)} />
-                <strong>{im.enabled ? t('common.on') : t('common.off')}</strong>
-              </span>
+              {im.enabled &&
+                (im.programs ?? []).map((p, i) => (
+                  <button
+                    key={p.path}
+                    type="button"
+                    className="btn-primary big"
+                    onClick={() => flow.run(t('common.loading'), () => api.launchProgram(im.key, i))}
+                  >
+                    <Play size={18} />
+                    {tr(p.label, lang)}
+                  </button>
+                ))}
+              {im.installer ? (
+                <span className="muted small">{t('mod.ownInstaller')}</span>
+              ) : (
+                <span className="row">
+                  <Toggle checked={im.enabled} label={e.name} onChange={(on) => flow.setEnabled(im.key, im.name, on)} />
+                  <strong>{im.enabled ? t('common.on') : t('common.off')}</strong>
+                </span>
+              )}
               <button type="button" className="btn-secondary" onClick={() => flow.restorePrevious(im.key, im.name)}>
                 <History size={16} />
                 {t('mymods.restorePrevious')}
@@ -189,12 +210,7 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
                 <span>{e.license}</span>
               </li>
             )}
-            {e.downloads != null && (
-              <li>
-                <span>{t('mod.factDownloads')}</span>
-                <span>{e.downloads.toLocaleString(lang)}</span>
-              </li>
-            )}
+            <PopularityFacts entry={e} />
           </ul>
           <button type="button" className="btn-secondary" style={{ width: '100%' }} onClick={() => void api.openLink(e.homepage)}>
             {t('mod.viewOnGithub')}

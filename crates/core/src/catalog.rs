@@ -479,6 +479,9 @@ pub fn github_entry(
             builds: Default::default(),
             install: vec![],
             keep_on_update: vec![],
+            launch: vec![],
+            installer: None,
+            ini: vec![],
             reviewed: None,
             changelog: (!changelog.is_empty()).then_some(changelog),
             available: true,
@@ -519,6 +522,9 @@ pub fn github_entry(
         versions,
         downloads: Some(downloads),
         repo_created: r.created_at,
+        stars: None,
+        forks: None,
+        external_stats: None,
     })
 }
 

@@ -19,8 +19,11 @@ export interface ModVersion {
   released: string
   asset: { url: string; sha256: string; size: number }
   builds: Record<string, BuildStatus>
-  install: { from: string; to: string }[]
+  install: { from: string; to: string; program?: boolean }[]
   keep_on_update: string[]
+  launch?: { from: string; label: Text }[]
+  installer?: { file: string; install_args?: string[]; uninstall_args?: string[]; uninstall_help?: Text }
+  ini?: { file: string; section: string; key: string; value: string }[]
   reviewed?: { by: string; on: string; notes: string }
   changelog?: Text
   available?: boolean
@@ -44,6 +47,18 @@ export interface ModEntry {
   versions: ModVersion[]
   downloads?: number
   repo_created?: string
+  stars?: number
+  forks?: number
+  external_stats?: ExternalStats
+}
+
+/** Popularity numbers from a site other than GitHub, filled in by a curator. */
+export interface ExternalStats {
+  site: string
+  url: string
+  downloads?: number
+  likes?: number
+  checked: string
 }
 
 /** How well a mod fits a build (computed by the engine, including the helpers it needs). */
@@ -132,6 +147,8 @@ export interface InstalledMod {
   requires: string[]
   installed_at: string
   how_to_use: Text
+  programs?: { label: Text; path: string }[]
+  installer?: { file: string; uninstall_args: string[]; uninstall_help: Text }
 }
 
 export interface InstallState {
@@ -195,6 +212,7 @@ export interface Report {
   changed_files: string[]
   backed_up: string[]
   how_to_use: Record<string, Text>
+  run_installers?: string[]
 }
 
 export interface SourceView {
@@ -247,6 +265,8 @@ export const api = {
   updateMod: (key: string, version?: string) => invoke<Report>('update_mod', { key, version: version ?? null }),
   previousVersion: (key: string) => invoke<string | null>('previous_version', { key }),
   uninstall: (key: string, cascade = false) => invoke<Report>('uninstall', { key, cascade }),
+  launchProgram: (key: string, index: number) => invoke<void>('launch_program', { key, index }),
+  runInstaller: (key: string, uninstall: boolean) => invoke<number | null>('run_installer', { key, uninstall }),
   setForeignEnabled: (path: string, enabled: boolean) => invoke<void>('set_foreign_enabled', { path, enabled }),
   safeMode: (on: boolean) => invoke<void>('safe_mode', { on }),
   fix: (key: string) => invoke<Report>('fix', { key }),

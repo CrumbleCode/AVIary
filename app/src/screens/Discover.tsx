@@ -5,13 +5,13 @@ import { ArrowRight, CheckCircle2, Download } from 'lucide-react'
 import { api, latestVersion, toUiError, tr, type CatalogMod, type Installed } from '../api'
 import { EmptyIcon, Loading, ModArt } from '../components/Visuals'
 import { ErrorBox } from '../components/ErrorBox'
-import { buildName, keys, modFit, modStatus, unavailable, useCatalog, useInstalled } from '../hooks/data'
+import { buildName, keys, modFit, modStatus, popularity, unavailable, useCatalog, useInstalled } from '../hooks/data'
+import { PopularityLine } from '../components/Popularity'
 import { useFlow } from '../flow/context'
 
 const CATEGORIES = ['all', 'gameplay', 'vehicles', 'music', 'camera', 'coop', 'menus', 'tools'] as const
 type Sort = 'popular' | 'new' | 'updated'
 
-const compact = (n: number, lang: string) => new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 
 export function Discover({ query, onOpen }: { query: string; onOpen: (key: string) => void }) {
   const { t, i18n } = useTranslation()
@@ -45,7 +45,9 @@ export function Discover({ query, onOpen }: { query: string; onOpen: (key: strin
       if (sort === 'new') return created(b).localeCompare(created(a))
       if (sort === 'updated') return released(b).localeCompare(released(a))
       const trust = (m: CatalogMod) => (m.trust === 'checked' ? 0 : m.trust === 'signed' ? 1 : 2)
-      return trust(a) - trust(b) || (b.entry.downloads ?? 0) - (a.entry.downloads ?? 0) || a.entry.name.localeCompare(b.entry.name)
+      return (
+        popularity(b.entry).score - popularity(a.entry).score || trust(a) - trust(b) || a.entry.name.localeCompare(b.entry.name)
+      )
     })
     return { mods: sorted, hidden }
   }, [catalog.data, q, cat, sort, lang, buildId, showAll])
@@ -196,14 +198,7 @@ function ModCard({ mod, installed, build, onOpen }: { mod: CatalogMod; installed
         <TrustBadges mod={mod} buildId={installed?.build_id} build={build} />
       </div>
       <div className="card-foot">
-        <span className="downloads">
-          {mod.entry.downloads != null && (
-            <>
-              <Download size={13} />
-              {compact(mod.entry.downloads, i18n.language)}
-            </>
-          )}
-        </span>
+        <PopularityLine entry={mod.entry} />
         {status === 'none' && !off && (
           <button type="button" className="btn-primary" onClick={() => flow.install(mod)}>
             {t('discover.install')}
