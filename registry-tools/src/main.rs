@@ -1,12 +1,1008 @@
-use clap::Parser;
+//! Tools for the AVIary registry, used by curators and by the registry's CI:
+//! `validate`, `build-index`, `sign`, `verify`, `keygen`, `draft`, `scout` and `watch`.
 
-/// Tools for the AVIary registry: validate, build-index, sign, verify, draft, scout, watch.
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use aviary_core::archive;
+use aviary_core::catalog::{GhRelease, pick_asset};
+use aviary_core::crypto;
+use aviary_core::guess::guess;
+use aviary_core::model::{Asset, BuildsFile, Index, ModEntry, ModKind, ModVersion, SCHEMA, Text};
+use aviary_core::net::{Fetched, Http, Net};
+use aviary_core::validate::{self, github_owner_repo};
+use clap::{Parser, Subcommand};
+use serde::{Deserialize, Serialize};
+
 #[derive(Parser)]
-#[command(name = "registry-tools", version = aviary_core::VERSION)]
-struct Cli {}
+#[command(name = "registry-tools", version = aviary_core::VERSION, about = "AVIary registry tools")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
 
-fn main() -> anyhow::Result<()> {
-    let _cli = Cli::parse();
-    println!("registry-tools {}", aviary_core::VERSION);
+#[derive(Subcommand)]
+enum Cmd {
+    /// Check builds.json and every mods/*.json. With --download also fetch and check the archives.
+    Validate {
+        #[arg(default_value = ".")]
+        registry: PathBuf,
+        #[arg(long)]
+        download: bool,
+        /// Only check these mod files (e.g. the ones a pull request changes).
+        #[arg(long)]
+        only: Vec<PathBuf>,
+    },
+    /// Merge builds.json and mods/*.json into dist/index.json.
+    BuildIndex {
+        #[arg(default_value = ".")]
+        registry: PathBuf,
+        #[arg(long, default_value = "dist")]
+        out: PathBuf,
+        /// Add GitHub download counts and repo ages (needs network).
+        #[arg(long)]
+        stats: bool,
+    },
+    /// Sign dist/index.json. The secret key comes from AVIARY_SIGNING_KEY or --key-file.
+    Sign {
+        #[arg(default_value = "dist/index.json")]
+        index: PathBuf,
+        #[arg(long)]
+        key_file: Option<PathBuf>,
+    },
+    /// Check index.json against index.json.sig and a public key.
+    Verify {
+        #[arg(default_value = "dist/index.json")]
+        index: PathBuf,
+        #[arg(long)]
+        public_key: String,
+    },
+    /// Make a new signing key pair.
+    Keygen {
+        /// Where to write the secret key (keep it out of any repository).
+        #[arg(long)]
+        secret_out: PathBuf,
+    },
+    /// Draft a mods/<id>.json from a GitHub release or a local zip, with guessed file placement.
+    Draft {
+        /// owner/repo or https://github.com/owner/repo
+        #[arg(long)]
+        repo: String,
+        #[arg(long)]
+        tag: Option<String>,
+        /// Use this local zip instead of downloading (tests); --url gives its download link.
+        #[arg(long)]
+        zip: Option<PathBuf>,
+        #[arg(long)]
+        url: Option<String>,
+        /// Prefer the asset whose name contains this (e.g. larp).
+        #[arg(long)]
+        asset: Option<String>,
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Search GitHub for new mods and flag suspicious ones. Never downloads release files.
+    Scout {
+        #[arg(default_value = ".")]
+        registry: PathBuf,
+        /// Only repos pushed since this date (YYYY-MM-DD).
+        #[arg(long)]
+        since: Option<String>,
+        /// Extra repos to check (owner/repo), e.g. known test cases.
+        #[arg(long)]
+        repo: Vec<String>,
+        #[arg(long)]
+        json: Option<PathBuf>,
+    },
+    /// Check listed mods for newer releases, or diff two archives' file lists.
+    Watch {
+        #[arg(default_value = ".")]
+        registry: PathBuf,
+        /// Compare two zips instead (old new).
+        #[arg(long, num_args = 2)]
+        diff: Option<Vec<PathBuf>>,
+    },
+}
+
+type Res<T> = Result<T, String>;
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    e.to_string()
+}
+
+fn run(cli: Cli) -> Res<()> {
+    match cli.cmd {
+        Cmd::Validate {
+            registry,
+            download,
+            only,
+        } => validate_cmd(&registry, download, &only),
+        Cmd::BuildIndex {
+            registry,
+            out,
+            stats,
+        } => build_index(&registry, &out, stats),
+        Cmd::Sign { index, key_file } => {
+            let key = match key_file {
+                Some(f) => fs::read_to_string(f).map_err(err)?,
+                None => std::env::var("AVIARY_SIGNING_KEY")
+                    .map_err(|_| "set AVIARY_SIGNING_KEY or pass --key-file".to_string())?,
+            };
+            let bytes = fs::read(&index).map_err(err)?;
+            let sig = crypto::sign(key.trim(), &bytes).map_err(err)?;
+            fs::write(sig_path(&index), sig).map_err(err)?;
+            println!("signed {}", index.display());
+            Ok(())
+        }
+        Cmd::Verify { index, public_key } => {
+            let bytes = fs::read(&index).map_err(err)?;
+            let sig =
+                fs::read_to_string(sig_path(&index)).map_err(|e| format!("signature file: {e}"))?;
+            crypto::verify(&public_key, &bytes, &sig)
+                .map_err(|_| "signature does NOT match".to_string())?;
+            println!("signature OK");
+            Ok(())
+        }
+        Cmd::Keygen { secret_out } => {
+            if secret_out.exists() {
+                return Err(format!(
+                    "{} exists; refusing to overwrite a key",
+                    secret_out.display()
+                ));
+            }
+            let (sk, pk) = crypto::generate_keypair();
+            if let Some(p) = secret_out.parent() {
+                fs::create_dir_all(p).map_err(err)?;
+            }
+            fs::write(&secret_out, sk).map_err(err)?;
+            println!("secret key written to {}", secret_out.display());
+            println!("public key: {pk}");
+            Ok(())
+        }
+        Cmd::Draft {
+            repo,
+            tag,
+            zip,
+            url,
+            asset,
+            out,
+        } => draft(
+            &repo,
+            tag.as_deref(),
+            zip.as_deref(),
+            url,
+            asset.as_deref(),
+            out.as_deref(),
+        ),
+        Cmd::Scout {
+            registry,
+            since,
+            repo,
+            json,
+        } => scout(&registry, since.as_deref(), &repo, json.as_deref()),
+        Cmd::Watch { registry, diff } => match diff {
+            Some(z) => {
+                let d = listing_diff(&z[0], &z[1])?;
+                print!("{}", d.markdown());
+                Ok(())
+            }
+            None => watch(&registry),
+        },
+    }
+}
+
+fn sig_path(index: &Path) -> PathBuf {
+    let mut s = index.as_os_str().to_owned();
+    s.push(".sig");
+    PathBuf::from(s)
+}
+
+// ----- loading -----------------------------------------------------------------------------------
+
+struct Registry {
+    builds: BuildsFile,
+    mods: Vec<(PathBuf, ModEntry)>,
+    problems: BTreeMap<String, Vec<String>>,
+}
+
+fn load_registry(dir: &Path) -> Res<Registry> {
+    let builds_path = dir.join("builds.json");
+    let builds: BuildsFile = serde_json::from_slice(
+        &fs::read(&builds_path).map_err(|e| format!("{}: {e}", builds_path.display()))?,
+    )
+    .map_err(|e| format!("builds.json: {e}"))?;
+    let mut problems = BTreeMap::new();
+    let bp = validate::check_builds(&builds);
+    if !bp.is_empty() {
+        problems.insert("builds.json".to_string(), bp);
+    }
+    let mut mods = vec![];
+    let mods_dir = dir.join("mods");
+    let mut files: Vec<PathBuf> = fs::read_dir(&mods_dir)
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "json"))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    for f in files {
+        let name = format!(
+            "mods/{}",
+            f.file_name().unwrap_or_default().to_string_lossy()
+        );
+        match fs::read(&f)
+            .map_err(err)
+            .and_then(|b| serde_json::from_slice::<ModEntry>(&b).map_err(err))
+        {
+            Ok(m) => mods.push((f, m)),
+            Err(e) => {
+                problems.insert(name, vec![format!("not valid JSON for a mod entry: {e}")]);
+            }
+        }
+    }
+    Ok(Registry {
+        builds,
+        mods,
+        problems,
+    })
+}
+
+fn validate_cmd(dir: &Path, download: bool, only: &[PathBuf]) -> Res<()> {
+    let mut reg = load_registry(dir)?;
+    let known: Vec<String> = reg.builds.builds.iter().map(|b| b.id.clone()).collect();
+    let mut ids = BTreeSet::new();
+    let http = Net::new().map_err(err)?;
+    let tmp = std::env::temp_dir().join(format!("aviary-validate-{}", std::process::id()));
+    for (path, m) in &reg.mods {
+        let selected = only.is_empty()
+            || only
+                .iter()
+                .any(|o| path.ends_with(o) || o.ends_with(path.file_name().unwrap_or_default()));
+        let name = format!(
+            "mods/{}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
+        let mut p = validate::check_entry(m, &known, path.file_stem().and_then(|s| s.to_str()));
+        if !ids.insert(m.id.clone()) {
+            p.push(format!("id '{}' is used by two files", m.id));
+        }
+        for r in &m.requires {
+            if !reg.mods.iter().any(|(_, o)| o.id == r.id) {
+                p.push(format!("requires '{}', which is not in the registry", r.id));
+            }
+        }
+        if download && selected && p.is_empty() {
+            for v in m.versions.iter().filter(|v| v.available) {
+                let zip = tmp.join(format!("{}-{}.zip", m.id, v.version));
+                match http.download(
+                    &v.asset.url,
+                    &[],
+                    &zip,
+                    archive::MAX_ARCHIVE_BYTES,
+                    &|_, _| {},
+                ) {
+                    Ok(()) => p.extend(validate::check_asset(m, &v.version, &zip)),
+                    Err(e) => p.push(format!("version {}: download failed: {e}", v.version)),
+                }
+                let _ = fs::remove_file(&zip);
+            }
+        }
+        if !p.is_empty() {
+            reg.problems.entry(name).or_default().extend(p);
+        }
+    }
+    let _ = fs::remove_dir_all(&tmp);
+    if reg.problems.is_empty() {
+        println!("OK: builds.json and {} mod(s) are valid", reg.mods.len());
+        Ok(())
+    } else {
+        for (file, ps) in &reg.problems {
+            println!("{file}:");
+            for p in ps {
+                println!("  - {p}");
+            }
+        }
+        Err(format!("{} file(s) have problems", reg.problems.len()))
+    }
+}
+
+fn build_index(dir: &Path, out: &Path, stats: bool) -> Res<()> {
+    let reg = load_registry(dir)?;
+    if !reg.problems.is_empty() {
+        return Err("the registry has problems; run validate".into());
+    }
+    let http = Net::new().map_err(err)?;
+    let mut mods: Vec<ModEntry> = reg.mods.into_iter().map(|(_, m)| m).collect();
+    if stats {
+        for m in mods.iter_mut() {
+            if let Some((o, r)) = github_owner_repo(&m.homepage) {
+                if let Ok(repo) = gh_json::<serde_json::Value>(
+                    &http,
+                    &format!("https://api.github.com/repos/{o}/{r}"),
+                ) {
+                    m.repo_created = repo["created_at"].as_str().map(str::to_string);
+                }
+                if let Ok(rels) = gh_json::<Vec<GhRelease>>(
+                    &http,
+                    &format!("https://api.github.com/repos/{o}/{r}/releases?per_page=100"),
+                ) {
+                    m.downloads = Some(
+                        rels.iter()
+                            .flat_map(|r| r.assets.iter())
+                            .map(|a| a.download_count)
+                            .sum(),
+                    );
+                }
+            }
+        }
+    }
+    mods.sort_by(|a, b| a.id.cmp(&b.id));
+    let index = Index {
+        schema: SCHEMA,
+        generated: chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        builds: reg.builds.builds,
+        mods,
+    };
+    fs::create_dir_all(out).map_err(err)?;
+    let path = out.join("index.json");
+    fs::write(&path, serde_json::to_vec_pretty(&index).map_err(err)?).map_err(err)?;
+    println!("wrote {} with {} mod(s)", path.display(), index.mods.len());
     Ok(())
+}
+
+// ----- GitHub helpers ----------------------------------------------------------------------------
+
+fn gh_headers() -> Vec<(String, String)> {
+    let mut h = vec![
+        (
+            "Accept".to_string(),
+            "application/vnd.github+json".to_string(),
+        ),
+        ("X-GitHub-Api-Version".to_string(), "2022-11-28".to_string()),
+    ];
+    if let Ok(t) = std::env::var("GITHUB_TOKEN")
+        && !t.trim().is_empty()
+    {
+        h.push(("Authorization".to_string(), format!("Bearer {}", t.trim())));
+    }
+    h
+}
+
+fn gh_get(http: &dyn Http, url: &str, accept: Option<&str>) -> Res<Vec<u8>> {
+    let mut owned = gh_headers();
+    if let Some(a) = accept {
+        owned.retain(|(k, _)| k != "Accept");
+        owned.push(("Accept".into(), a.into()));
+    }
+    let headers: Vec<(&str, &str)> = owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    match http.get(url, &headers, None).map_err(err)? {
+        Fetched::Body { bytes, .. } => Ok(bytes),
+        Fetched::NotModified => Err("unexpected 304".into()),
+    }
+}
+
+fn gh_json<T: for<'de> Deserialize<'de>>(http: &dyn Http, url: &str) -> Res<T> {
+    serde_json::from_slice(&gh_get(http, url, None)?).map_err(|e| format!("{url}: {e}"))
+}
+
+fn parse_repo(s: &str) -> Res<(String, String)> {
+    let s = s.trim().trim_end_matches('/');
+    if let Some(x) = github_owner_repo(s) {
+        return Ok(x);
+    }
+    let mut it = s.split('/');
+    match (it.next(), it.next(), it.next()) {
+        (Some(o), Some(r), None) if !o.is_empty() && !r.is_empty() => Ok((o.into(), r.into())),
+        _ => Err(format!("'{s}' is not owner/repo")),
+    }
+}
+
+// ----- draft ----------------------------------------------------------------------------------------
+
+fn draft(
+    repo: &str,
+    tag: Option<&str>,
+    zip: Option<&Path>,
+    url: Option<String>,
+    asset_pref: Option<&str>,
+    out: Option<&Path>,
+) -> Res<()> {
+    let (owner, name) = parse_repo(repo)?;
+    let http = Net::new().map_err(err)?;
+    let tmp = std::env::temp_dir().join(format!("aviary-draft-{}.zip", std::process::id()));
+    let (zip_path, asset_url, version, released, notes, description, license) = match zip {
+        Some(z) => (
+            z.to_path_buf(),
+            url.ok_or("--zip needs --url with the release download link")?,
+            tag.unwrap_or("0.0.0").to_string(),
+            chrono::Utc::now().format("%Y-%m-%d").to_string(),
+            String::new(),
+            String::new(),
+            String::new(),
+        ),
+        None => {
+            let rel: GhRelease = match tag {
+                Some(t) => gh_json(
+                    &http,
+                    &format!("https://api.github.com/repos/{owner}/{name}/releases/tags/{t}"),
+                )?,
+                None => gh_json(
+                    &http,
+                    &format!("https://api.github.com/repos/{owner}/{name}/releases/latest"),
+                )?,
+            };
+            let a = pick_asset(&rel.assets, asset_pref).ok_or("the release has no .zip file")?;
+            http.download(
+                &a.browser_download_url,
+                &[],
+                &tmp,
+                archive::MAX_ARCHIVE_BYTES,
+                &|_, _| {},
+            )
+            .map_err(err)?;
+            let repo_json: serde_json::Value = gh_json(
+                &http,
+                &format!("https://api.github.com/repos/{owner}/{name}"),
+            )?;
+            (
+                tmp.clone(),
+                a.browser_download_url.clone(),
+                rel.tag_name.trim_start_matches('v').to_string(),
+                rel.published_at
+                    .unwrap_or_default()
+                    .chars()
+                    .take(10)
+                    .collect(),
+                rel.body.unwrap_or_default(),
+                repo_json["description"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+                repo_json["license"]["spdx_id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string(),
+            )
+        }
+    };
+    let entries = archive::list(&zip_path).map_err(err)?;
+    let g = guess(&entries);
+    let sha = crypto::sha256_file(&zip_path).map_err(err)?;
+    let size = fs::metadata(&zip_path).map_err(err)?.len();
+    let id: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let id = id.trim_matches('-').to_string();
+    let is_framework = entries.iter().any(|e| {
+        let n = e.path.to_lowercase();
+        n.ends_with("vise_core.dll") || n.ends_with("vicehook.dll")
+    });
+    let mut summary = Text::new();
+    summary.insert(
+        "en".into(),
+        if description.is_empty() {
+            "TODO: one plain sentence about what the mod does.".into()
+        } else {
+            description
+        },
+    );
+    summary.insert(
+        "nl".into(),
+        "TODO: één eenvoudige zin over wat de mod doet.".into(),
+    );
+    let mut how = Text::new();
+    how.insert("en".into(), "TODO: e.g. In the game, press F4.".into());
+    how.insert("nl".into(), "TODO: bv. Druk in het spel op F4.".into());
+    let entry = ModEntry {
+        schema: SCHEMA,
+        id,
+        name: name.clone(),
+        author: owner.clone(),
+        homepage: format!("https://github.com/{owner}/{name}"),
+        license,
+        kind: if is_framework {
+            ModKind::Framework
+        } else {
+            ModKind::Mod
+        },
+        category: vec![],
+        summary,
+        description: Text::new(),
+        how_to_use: how,
+        images: vec![],
+        claims: aviary_core::model::Claims {
+            files: g.claims.clone(),
+            hotkeys: vec![],
+        },
+        requires: vec![],
+        conflicts: vec![],
+        versions: vec![ModVersion {
+            version,
+            released,
+            asset: Asset {
+                url: asset_url,
+                sha256: sha,
+                size,
+            },
+            builds: BTreeMap::new(),
+            install: g.rules.clone(),
+            keep_on_update: vec![],
+            reviewed: None,
+            changelog: (!notes.trim().is_empty())
+                .then(|| Text::from([("en".to_string(), notes.chars().take(2000).collect())])),
+            available: true,
+        }],
+        downloads: None,
+        repo_created: None,
+    };
+    let _ = fs::remove_file(&tmp);
+    let json = serde_json::to_string_pretty(&entry).map_err(err)?;
+    match out {
+        Some(o) => {
+            fs::write(o, format!("{json}\n")).map_err(err)?;
+            eprintln!("wrote {}", o.display());
+        }
+        None => println!("{json}"),
+    }
+    eprintln!("\nFiles in the zip:");
+    for e in &entries {
+        eprintln!("  {} ({} bytes)", e.path, e.size);
+    }
+    eprintln!("\nGuessed placement (check it!):");
+    for r in &g.rules {
+        eprintln!("  {} -> {}", r.from, r.to);
+    }
+    for n in &g.notes {
+        eprintln!("  note: {n}");
+    }
+    Ok(())
+}
+
+// ----- scout --------------------------------------------------------------------------------------
+
+const DEFAULT_QUERIES: [&str; 8] = [
+    "\"GTA VI\" mod",
+    "\"GTA VI\" larp",
+    "VISE plugin",
+    "ViceHook",
+    "\"GTA VI\" asi",
+    "larp mod",
+    "vodka mod gta",
+    "\"GTA VI\" story mode",
+];
+
+#[derive(Debug, Serialize)]
+struct Candidate {
+    repo: String,
+    url: String,
+    created: String,
+    pushed: String,
+    stars: u64,
+    has_zip_release: bool,
+    license: String,
+    flags: Vec<String>,
+    score: i32,
+    description: String,
+}
+
+#[derive(Deserialize)]
+struct SearchResult {
+    items: Vec<serde_json::Value>,
+}
+
+fn readme_flags(readme: &str) -> Vec<String> {
+    let l = readme.to_lowercase();
+    let mut f = vec![];
+    let password = [
+        "password",
+        "passwort",
+        "mot de passe",
+        "contraseña",
+        "senha",
+        "pass:",
+        "pw:",
+        "пароль",
+    ];
+    if password.iter().any(|p| l.contains(p)) {
+        f.push("README mentions a password".into());
+    }
+    let hosts = [
+        "mega.nz",
+        "mediafire.com",
+        "drive.google.com",
+        "dropbox.com",
+        "gofile.io",
+        "anonfiles",
+        "pixeldrain",
+        "bit.ly/",
+        "tinyurl.com",
+        "cdn.discordapp.com",
+        "t.me/",
+        "sendspace",
+        "workupload",
+        "linkvertise",
+        "direct-link.net",
+    ];
+    for h in hosts {
+        if l.contains(h) {
+            f.push(format!("download link outside GitHub ({h})"));
+        }
+    }
+    f
+}
+
+fn days_since(date: &str) -> i64 {
+    chrono::DateTime::parse_from_rfc3339(date)
+        .map(|d| (chrono::Utc::now() - d.with_timezone(&chrono::Utc)).num_days())
+        .unwrap_or(9999)
+}
+
+fn scout(
+    registry: &Path,
+    since: Option<&str>,
+    extra: &[String],
+    json_out: Option<&Path>,
+) -> Res<()> {
+    let http = Net::new().map_err(err)?;
+    let listed: BTreeSet<String> = load_registry(registry)
+        .map(|r| {
+            r.mods
+                .iter()
+                .filter_map(|(_, m)| github_owner_repo(&m.homepage))
+                .map(|(o, r)| format!("{o}/{r}").to_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
+    let deny: BTreeSet<String> = fs::read(registry.join("denylist.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<serde_json::Value>>(&b).ok())
+        .map(|v| {
+            v.iter()
+                .filter_map(|x| x["repo"].as_str().map(|s| s.to_lowercase()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let queries: Vec<String> = fs::read_to_string(registry.join("scout/queries.txt"))
+        .map(|s| {
+            s.lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_else(|_| DEFAULT_QUERIES.iter().map(|s| s.to_string()).collect());
+
+    let mut repos: BTreeMap<String, serde_json::Value> = BTreeMap::new();
+    for q in &queries {
+        let mut query = q.clone();
+        if let Some(d) = since {
+            query.push_str(&format!(" pushed:>={d}"));
+        }
+        let url = format!(
+            "https://api.github.com/search/repositories?q={}&sort=updated&per_page=50",
+            query
+                .replace(' ', "+")
+                .replace('"', "%22")
+                .replace('>', "%3E")
+                .replace('=', "%3D")
+        );
+        match gh_json::<SearchResult>(&http, &url) {
+            Ok(r) => {
+                for item in r.items {
+                    if let Some(n) = item["full_name"].as_str() {
+                        repos.entry(n.to_string()).or_insert(item);
+                    }
+                }
+            }
+            Err(e) => eprintln!("search '{q}' failed: {e}"),
+        }
+    }
+    for e in extra {
+        let (o, r) = parse_repo(e)?;
+        if let Ok(v) =
+            gh_json::<serde_json::Value>(&http, &format!("https://api.github.com/repos/{o}/{r}"))
+        {
+            repos.insert(format!("{o}/{r}"), v);
+        }
+    }
+
+    let ps5 = ["ppsa38500", "jailbreak", "payload", ".elf", "ps5"];
+    let not_mods = [
+        "save editor",
+        "launcher",
+        "runner",
+        "emulator",
+        "port",
+        "recompil",
+        "decompil",
+    ];
+    let mut readme_hashes: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut out = vec![];
+    for (full, item) in &repos {
+        let lower = full.to_lowercase();
+        if listed.contains(&lower) || deny.contains(&lower) {
+            continue;
+        }
+        let desc = item["description"].as_str().unwrap_or_default().to_string();
+        let dl = desc.to_lowercase();
+        if ps5.iter().any(|k| dl.contains(k) || lower.contains(k)) {
+            continue;
+        }
+        if not_mods.iter().any(|k| dl.contains(k)) && !dl.contains("mod") {
+            continue;
+        }
+        let stars = item["stargazers_count"].as_u64().unwrap_or(0);
+        let created = item["created_at"].as_str().unwrap_or_default().to_string();
+        let pushed = item["pushed_at"].as_str().unwrap_or_default().to_string();
+        let mut flags = vec![];
+        let age = days_since(&created);
+        if stars >= 50 && age < 3 {
+            flags.push(format!("{stars} stars on a repo {age} day(s) old"));
+        }
+        // README via the API, as text. Never any release file.
+        let readme = gh_get(
+            &http,
+            &format!("https://api.github.com/repos/{full}/readme"),
+            Some("application/vnd.github.raw"),
+        )
+        .map(|b| String::from_utf8_lossy(&b).to_string())
+        .unwrap_or_default();
+        flags.extend(readme_flags(&readme));
+        if readme.len() > 200 {
+            readme_hashes
+                .entry(crypto::sha256_bytes(readme.trim().as_bytes()))
+                .or_default()
+                .push(full.clone());
+        }
+        let releases: Vec<GhRelease> = gh_json(
+            &http,
+            &format!("https://api.github.com/repos/{full}/releases?per_page=5"),
+        )
+        .unwrap_or_default();
+        let assets: Vec<&str> = releases
+            .iter()
+            .flat_map(|r| r.assets.iter().map(|a| a.name.as_str()))
+            .collect();
+        let has_zip = assets.iter().any(|a| a.to_lowercase().ends_with(".zip"));
+        let exe_assets: Vec<&&str> = assets
+            .iter()
+            .filter(|a| {
+                [".exe", ".scr", ".bat", ".msi"]
+                    .iter()
+                    .any(|x| a.to_lowercase().ends_with(x))
+            })
+            .collect();
+        if !exe_assets.is_empty() {
+            flags.push(format!(
+                "release contains programs: {}",
+                exe_assets
+                    .iter()
+                    .map(|s| **s)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        if assets.iter().any(|a| {
+            let l = a.to_lowercase();
+            l.ends_with(".rar") || l.ends_with(".7z")
+        }) {
+            flags.push("release uses .rar/.7z (often password archives)".into());
+        }
+        if stars >= 50
+            && let Some(owner) = item["owner"]["login"].as_str()
+            && let Ok(u) = gh_json::<serde_json::Value>(
+                &http,
+                &format!("https://api.github.com/users/{owner}"),
+            )
+        {
+            let followers = u["followers"].as_u64().unwrap_or(0);
+            let acc_age = days_since(u["created_at"].as_str().unwrap_or_default());
+            if followers == 0 || acc_age < 30 {
+                flags.push(format!(
+                    "owner has {followers} followers, account {acc_age} day(s) old"
+                ));
+            }
+        }
+        let license = item["license"]["spdx_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let mut score = 0;
+        score += if has_zip { 3 } else { -3 };
+        score += if license.is_empty() || license == "NOASSERTION" {
+            -1
+        } else {
+            2
+        };
+        score += if readme.len() > 500 { 1 } else { 0 };
+        score += if days_since(&pushed) < 7 { 1 } else { 0 };
+        score -= 4 * flags.len() as i32;
+        out.push(Candidate {
+            repo: full.clone(),
+            url: format!("https://github.com/{full}"),
+            created,
+            pushed,
+            stars,
+            has_zip_release: has_zip,
+            license,
+            flags,
+            score,
+            description: desc,
+        });
+    }
+    for group in readme_hashes.values().filter(|g| g.len() > 1) {
+        for c in out.iter_mut().filter(|c| group.contains(&c.repo)) {
+            c.flags
+                .push(format!("same README as {} other repo(s)", group.len() - 1));
+            c.score -= 4;
+        }
+    }
+    out.sort_by(|a, b| b.score.cmp(&a.score).then(a.repo.cmp(&b.repo)));
+    if let Some(p) = json_out {
+        fs::write(p, serde_json::to_vec_pretty(&out).map_err(err)?).map_err(err)?;
+    }
+    println!("# Scout report {}\n", chrono::Utc::now().format("%Y-%m-%d"));
+    println!(
+        "Tick a box or comment `/draft owner/repo` to draft an entry; `/deny owner/repo <reason>` to deny.\n"
+    );
+    println!("| | Repo | Age (days) | Stars | Zip release | License | Score | Flags |");
+    println!("|---|---|---|---|---|---|---|---|");
+    for c in &out {
+        println!(
+            "| - [ ] | [{}]({}) | {} | {} | {} | {} | {} | {} |",
+            c.repo,
+            c.url,
+            days_since(&c.created),
+            c.stars,
+            if c.has_zip_release { "yes" } else { "no" },
+            if c.license.is_empty() {
+                "-"
+            } else {
+                &c.license
+            },
+            c.score,
+            if c.flags.is_empty() {
+                "-".to_string()
+            } else {
+                c.flags.join("; ")
+            }
+        );
+    }
+    Ok(())
+}
+
+// ----- watch --------------------------------------------------------------------------------------
+
+#[derive(Debug, Default)]
+struct ListingDiff {
+    added: Vec<String>,
+    removed: Vec<String>,
+    changed_size: Vec<String>,
+}
+
+impl ListingDiff {
+    fn markdown(&self) -> String {
+        let mut s = String::new();
+        for (title, list) in [
+            ("Added", &self.added),
+            ("Removed", &self.removed),
+            ("Size changed", &self.changed_size),
+        ] {
+            s.push_str(&format!("**{title}** ({})\n", list.len()));
+            for f in list {
+                s.push_str(&format!("- `{f}`\n"));
+            }
+            s.push('\n');
+        }
+        s
+    }
+}
+
+fn listing_diff(old: &Path, new: &Path) -> Res<ListingDiff> {
+    let a: BTreeMap<String, u64> = archive::list(old)
+        .map_err(err)?
+        .into_iter()
+        .map(|e| (e.path, e.size))
+        .collect();
+    let b: BTreeMap<String, u64> = archive::list(new)
+        .map_err(err)?
+        .into_iter()
+        .map(|e| (e.path, e.size))
+        .collect();
+    let mut d = ListingDiff::default();
+    for (p, s) in &b {
+        match a.get(p) {
+            None => d.added.push(p.clone()),
+            Some(old) if old != s => d.changed_size.push(format!("{p} ({old} -> {s} bytes)")),
+            _ => {}
+        }
+    }
+    for p in a.keys() {
+        if !b.contains_key(p) {
+            d.removed.push(p.clone());
+        }
+    }
+    Ok(d)
+}
+
+fn watch(dir: &Path) -> Res<()> {
+    let reg = load_registry(dir)?;
+    let http = Net::new().map_err(err)?;
+    let mut found = 0;
+    for (_, m) in &reg.mods {
+        let Some((o, r)) = github_owner_repo(&m.homepage) else {
+            continue;
+        };
+        match gh_json::<GhRelease>(
+            &http,
+            &format!("https://api.github.com/repos/{o}/{r}/releases/latest"),
+        ) {
+            Ok(rel) => {
+                let tag = rel.tag_name.trim_start_matches('v');
+                if !m
+                    .versions
+                    .iter()
+                    .any(|v| v.version.trim_start_matches('v') == tag)
+                {
+                    found += 1;
+                    println!(
+                        "{}: new release {} ({})",
+                        m.id,
+                        rel.tag_name,
+                        rel.published_at.unwrap_or_default()
+                    );
+                }
+            }
+            Err(e) if e.contains("not found") => {
+                println!("{}: repo or release gone (mark unavailable)", m.id)
+            }
+            Err(e) => eprintln!("{}: {e}", m.id),
+        }
+    }
+    if found == 0 {
+        println!("no new releases");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flags_password_and_external_hosts() {
+        let f = readme_flags("Download: https://mega.nz/file/x  Password: 123");
+        assert!(f.iter().any(|x| x.contains("password")));
+        assert!(f.iter().any(|x| x.contains("mega.nz")));
+        assert!(readme_flags("Press F4 in the game.").is_empty());
+    }
+
+    #[test]
+    fn parses_repos() {
+        assert_eq!(parse_repo("a/b").unwrap(), ("a".into(), "b".into()));
+        assert_eq!(
+            parse_repo("https://github.com/a/b/").unwrap(),
+            ("a".into(), "b".into())
+        );
+        assert!(parse_repo("nope").is_err());
+    }
 }

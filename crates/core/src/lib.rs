@@ -20,6 +20,7 @@ pub mod model;
 pub mod net;
 pub mod paths;
 pub mod rules;
+pub mod session;
 pub mod state;
 pub mod tx;
 pub mod validate;

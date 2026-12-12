@@ -54,7 +54,7 @@ pub fn default_scan_roots() -> Vec<PathBuf> {
     roots
 }
 
-/// Scans `roots` up to `max_depth` folders deep for exe names from `builds`. Stops when `stop` is set or
+/// Scans `roots` up to `max_depth` folders deep (files inside the deepest folder count) for exe names from `builds`. Stops when `stop` is set or
 /// after `budget`. `progress` gets each folder as it is visited.
 pub fn scan(
     roots: &[PathBuf],
@@ -69,7 +69,8 @@ pub fn scan(
     let mut seen_dirs = std::collections::HashSet::new();
     for root in roots {
         let walker = walkdir::WalkDir::new(root)
-            .max_depth(max_depth)
+            // `max_depth` counts folders; the exe inside the deepest folder is one level further.
+            .max_depth(max_depth + 1)
             .follow_links(false)
             .into_iter();
         let mut it = walker.filter_entry(|e| {

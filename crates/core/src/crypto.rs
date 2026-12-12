@@ -32,7 +32,7 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 /// Public key of the official AVIary registry. The app refuses an official index not signed by it.
-pub const OFFICIAL_PUBLIC_KEY: &str = "PLACEHOLDER";
+pub const OFFICIAL_PUBLIC_KEY: &str = "KKw72u6HhVBbzhwQ3R2Joe+0QqtFpDpha4jct1qmIPM=";
 
 /// A new random signing key, as (secret, public) base64 strings.
 pub fn generate_keypair() -> (String, String) {
