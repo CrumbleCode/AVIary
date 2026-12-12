@@ -5,6 +5,7 @@ import { EmptyIcon, Loading, ModArt } from '../components/Visuals'
 import { Download, FolderOpen, History, MoreHorizontal, Play, Trash2, Wrench } from 'lucide-react'
 import { ErrorBox } from '../components/ErrorBox'
 import { Toggle } from '../components/Toggle'
+import { ModLists } from '../components/ModLists'
 import { useFlow } from '../flow/context'
 import { modStatus, useCatalog, useInstalled, useRefresh } from '../hooks/data'
 
@@ -61,6 +62,8 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
           )}
         </div>
       </header>
+
+      {mods.length > 0 && <ModLists />}
 
       {mods.length > 0 && (
         <div className="stat-row">

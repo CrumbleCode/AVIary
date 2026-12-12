@@ -265,6 +265,13 @@ export const api = {
   updateMod: (key: string, version?: string) => invoke<Report>('update_mod', { key, version: version ?? null }),
   previousVersion: (key: string) => invoke<string | null>('previous_version', { key }),
   uninstall: (key: string, cascade = false) => invoke<Report>('uninstall', { key, cascade }),
+  modLists: () => invoke<ListsView>('mod_lists'),
+  saveList: (name: string, mods?: string[]) => invoke<ListsView>('save_list', { name, mods: mods ?? null }),
+  renameList: (from: string, to: string) => invoke<ListsView>('rename_list', { from, to }),
+  deleteList: (name: string) => invoke<ListsView>('delete_list', { name }),
+  switchList: (name: string) => invoke<Report>('switch_list', { name }),
+  exportList: (name: string) => invoke<string>('export_list', { name }),
+  importPreview: (text: string) => invoke<ImportPreview>('import_preview', { text }),
   launchProgram: (key: string, index: number) => invoke<void>('launch_program', { key, index }),
   runInstaller: (key: string, uninstall: boolean) => invoke<number | null>('run_installer', { key, uninstall }),
   setForeignEnabled: (path: string, enabled: boolean) => invoke<void>('set_foreign_enabled', { path, enabled }),
@@ -303,4 +310,27 @@ export function compareVersions(a: string, b: string): number {
 
 export function latestVersion(entry: ModEntry): ModVersion | undefined {
   return entry.versions.filter((v) => v.available !== false).sort((a, b) => compareVersions(b.version, a.version))[0]
+}
+
+export interface ModList {
+  name: string
+  mods: string[]
+}
+export interface ListsView {
+  active: string
+  lists: ModList[]
+}
+export type SharedSource = 'official' | { registry: { url: string; public_key?: string } } | { github: { repo: string } }
+export interface ImportItem {
+  id: string
+  name: string
+  version: string
+  key: string | null
+  status: 'installed' | 'install' | 'needs_source' | 'not_found' | 'not_switchable'
+  source: SharedSource
+}
+export interface ImportPreview {
+  list: { name: string; build: string; mods: { id: string; name: string; version: string }[] }
+  items: ImportItem[]
+  missing_sources: SharedSource[]
 }

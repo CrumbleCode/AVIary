@@ -1,7 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, CheckCircle2, Download } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Download, RefreshCw } from 'lucide-react'
 import { api, latestVersion, toUiError, tr, type CatalogMod, type Installed } from '../api'
 import { EmptyIcon, Loading, ModArt } from '../components/Visuals'
 import { ErrorBox } from '../components/ErrorBox'
@@ -9,7 +9,7 @@ import { buildName, keys, modFit, modStatus, popularity, unavailable, useCatalog
 import { PopularityLine } from '../components/Popularity'
 import { useFlow } from '../flow/context'
 
-const CATEGORIES = ['all', 'gameplay', 'vehicles', 'music', 'camera', 'coop', 'menus', 'tools'] as const
+const CATEGORIES = ['all', 'gameplay', 'characters', 'vehicles', 'music', 'camera', 'coop', 'menus', 'tools'] as const
 type Sort = 'popular' | 'new' | 'updated'
 
 
@@ -21,6 +21,7 @@ export function Discover({ query, onOpen }: { query: string; onOpen: (key: strin
   const flow = useFlow()
   const [cat, setCat] = useState<(typeof CATEGORIES)[number]>('all')
   const [sort, setSort] = useState<Sort>('popular')
+  const [refreshing, setRefreshing] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const q = useDeferredValue(query.trim().toLowerCase())
   const lang = i18n.language
@@ -115,6 +116,22 @@ export function Discover({ query, onOpen }: { query: string; onOpen: (key: strin
 
       <div className="page-head">
         <h1>{q ? `“${query.trim()}”` : t('discover.allMods')}</h1>
+        <button
+          type="button"
+          className="btn-secondary refresh"
+          disabled={refreshing}
+          onClick={() => {
+            setRefreshing(true)
+            void api
+              .catalog(true)
+              .then((c) => qc.setQueryData(keys.catalog, c))
+              .finally(() => setRefreshing(false))
+          }}
+          title={t('discover.refreshHelp')}
+        >
+          <RefreshCw size={15} className={refreshing ? 'spin' : undefined} />
+          {t('discover.refresh')}
+        </button>
         <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="sort" className="select">
           <option value="popular">{t('discover.sortPopular')}</option>
           <option value="new">{t('discover.sortNew')}</option>

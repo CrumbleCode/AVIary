@@ -853,3 +853,97 @@ fn programs_ini_single_files_and_installers() {
     }
     assert_eq!(snapshot(&w.builds_dir()), before);
 }
+
+#[test]
+fn mod_lists_switch_sets_and_share() {
+    let w = World::new("larpcity");
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let before = snapshot(&w.root.join("builds"));
+    for key in ["open-all-interiors", "camera"] {
+        let plan = w.engine.plan_install(t, &w.catalog, key, None).unwrap();
+        w.engine
+            .apply(t, &w.catalog, &plan.steps, &[], &noop)
+            .unwrap();
+    }
+    let on = |k: &str| w.engine.state(t).unwrap().mods[k].enabled;
+    // The default list holds what is on now.
+    let v = w.engine.lists(t).unwrap();
+    assert_eq!(v.active, "Default");
+    assert_eq!(v.lists[0].mods, ["camera", "open-all-interiors", "vise"]);
+
+    // A list with only the camera, switched to: the rest goes off.
+    w.engine
+        .save_list(t, "Photo mode", Some(vec!["camera".into()]))
+        .unwrap();
+    let r = w.engine.switch_list(t, "Photo mode").unwrap();
+    assert!(r.done.contains(&"off:vise".to_string()));
+    assert!(on("camera") && !on("vise") && !on("open-all-interiors"));
+
+    // Switching mods by hand while a list is active changes that list.
+    w.engine
+        .set_enabled(t, "open-all-interiors", true, false, &[])
+        .unwrap();
+    assert!(on("vise"), "helpers come along");
+    w.engine.switch_list(t, "Default").unwrap();
+    let v = w.engine.lists(t).unwrap();
+    let photo = v.lists.iter().find(|l| l.name == "Photo mode").unwrap();
+    assert_eq!(photo.mods, ["camera", "open-all-interiors", "vise"]);
+
+    // Lists name helpers they need; switching brings them back.
+    w.engine.set_enabled(t, "vise", false, true, &[]).unwrap();
+    w.engine
+        .save_list(t, "Interiors", Some(vec!["open-all-interiors".into()]))
+        .unwrap();
+    w.engine.switch_list(t, "Interiors").unwrap();
+    assert!(on("open-all-interiors") && on("vise") && !on("camera"));
+
+    // Rename, refuse deleting the active one, delete another.
+    w.engine.rename_list(t, "Interiors", "Inside").unwrap();
+    assert_eq!(w.engine.lists(t).unwrap().active, "Inside");
+    assert!(w.engine.delete_list(t, "Inside").is_err());
+    w.engine.delete_list(t, "Photo mode").unwrap();
+    assert!(w.engine.switch_list(t, "Photo mode").is_err());
+
+    // Sharing and reading back: everything is already installed here.
+    let st = w.engine.state(t).unwrap();
+    let shared = aviary_core::lists::share(
+        "Inside",
+        &aviary_core::lists::current(&st),
+        &w.catalog,
+        &[],
+        &st,
+        "larp",
+    );
+    let code = aviary_core::lists::encode(&shared);
+    let p = aviary_core::lists::preview(
+        aviary_core::lists::decode(&code).unwrap(),
+        &w.catalog,
+        &[],
+        &st,
+    );
+    assert!(
+        p.items
+            .iter()
+            .all(|i| i.status == aviary_core::lists::ImportStatus::Installed)
+    );
+    assert!(p.missing_sources.is_empty());
+
+    // Uninstalling drops the mod from every list; the folder ends as it began.
+    let keys: Vec<String> = st.mods.keys().cloned().collect();
+    for k in keys {
+        let _ = w.engine.uninstall(t, &k, true);
+    }
+    assert!(
+        w.engine
+            .lists(t)
+            .unwrap()
+            .lists
+            .iter()
+            .all(|l| l.mods.is_empty())
+    );
+    assert_eq!(snapshot(&w.root.join("builds")), before);
+}

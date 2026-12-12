@@ -118,6 +118,11 @@ pub struct InstallState {
     /// Folders aVIary created in the build (removed again once empty).
     #[serde(default)]
     pub created_dirs: Vec<TokenPath>,
+    /// Saved mod lists (the active one is kept up to date from what is on when switching away).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lists: Vec<crate::lists::ModList>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_list: Option<String>,
 }
 
 impl InstallState {
@@ -130,6 +135,8 @@ impl InstallState {
             foreign_disabled: vec![],
             safe_mode: None,
             created_dirs: vec![],
+            lists: vec![],
+            active_list: None,
         }
     }
 

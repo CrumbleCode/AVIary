@@ -8,14 +8,33 @@ export const keys = {
   installed: ['installed'] as const,
   sources: ['sources'] as const,
   storage: ['storage'] as const,
+  lists: ['lists'] as const,
 }
 
 export function useBoot() {
   return useQuery({ queryKey: keys.boot, queryFn: api.bootstrap, staleTime: Infinity })
 }
 
+let catalogLoaded = false
+
+/**
+ * The mod catalog. The first load uses what the app already has; later loads (every 10 minutes,
+ * and when the window comes back after 5) ask the sources again, which costs little: unchanged
+ * lists answer "not modified".
+ */
 export function useCatalog(enabled = true) {
-  return useQuery({ queryKey: keys.catalog, queryFn: () => api.catalog(false), enabled, staleTime: 5 * 60_000 })
+  return useQuery({
+    queryKey: keys.catalog,
+    queryFn: async () => {
+      const c = await api.catalog(catalogLoaded)
+      catalogLoaded = true
+      return c
+    },
+    enabled,
+    staleTime: 5 * 60_000,
+    refetchInterval: 10 * 60_000,
+    refetchOnWindowFocus: true,
+  })
 }
 
 export function useInstalled(enabled = true) {
@@ -28,6 +47,7 @@ export function useRefresh() {
   return useCallback(
     (what: { catalog?: boolean; boot?: boolean } = {}) => {
       void qc.invalidateQueries({ queryKey: keys.installed })
+      void qc.invalidateQueries({ queryKey: keys.lists })
       if (what.catalog) void qc.invalidateQueries({ queryKey: keys.catalog })
       if (what.boot) void qc.invalidateQueries({ queryKey: keys.boot })
     },
@@ -88,4 +108,8 @@ export function popularity(e: ModEntry, now = Date.now()): Popularity {
   else if (ageDays <= 10 && score / ageDays >= 25) tier = 'rising'
   else if (ageDays <= 7) tier = 'new'
   return { score, tier, stars: e.stars, forks: e.forks, downloads: e.downloads, external: ext }
+}
+
+export function useModLists(enabled = true) {
+  return useQuery({ queryKey: keys.lists, queryFn: api.modLists, enabled, staleTime: 0 })
 }

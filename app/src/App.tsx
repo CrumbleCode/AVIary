@@ -10,7 +10,7 @@ import { TitleBar } from './components/TitleBar'
 import { UpdateNotice } from './update/UpdateNotice'
 import { FlowProvider } from './flow/Flow'
 import { useFlow } from './flow/context'
-import { keys, useBoot, useInstalled } from './hooks/data'
+import { keys, modStatus, useBoot, useCatalog, useInstalled } from './hooks/data'
 import { resolveLanguage, setLanguage } from './i18n'
 import { Discover } from './screens/Discover'
 import { ModPage } from './screens/ModPage'
@@ -64,6 +64,8 @@ function Shell() {
   const nav = (name: Tab) => setView({ name })
   const tab = view.name === 'mod' ? view.from : view.name
   const mods = Object.values(installed.data?.state.mods ?? {})
+  const catalog = useCatalog(!!installed.data)
+  const updates = (catalog.data?.mods ?? []).filter((m) => modStatus(m, installed.data) === 'update').length
   const onCount = mods.filter((m) => m.enabled).length
   const safe = !!installed.data?.state.safe_mode
 
@@ -117,9 +119,9 @@ function Shell() {
     )
   }
 
-  const items: { id: Tab; icon: typeof Compass; count?: number }[] = [
+  const items: { id: Tab; icon: typeof Compass; count?: number; updates?: number }[] = [
     { id: 'discover', icon: Compass },
-    { id: 'mymods', icon: Layers, count: mods.length || undefined },
+    { id: 'mymods', icon: Layers, count: mods.length || undefined, updates: updates || undefined },
     { id: 'settings', icon: SettingsIcon },
   ]
 
@@ -131,7 +133,7 @@ function Shell() {
         <nav className="sidebar" aria-label="aVIary">
           <div className="nav-label">{t('nav.menu')}</div>
           <ul>
-            {items.map(({ id, icon: Icon, count }) => (
+            {items.map(({ id, icon: Icon, count, updates }) => (
               <li key={id}>
                 <button
                   type="button"
@@ -141,7 +143,13 @@ function Shell() {
                 >
                   <Icon size={18} />
                   {t(`nav.${id}`)}
-                  {count !== undefined && <span className="nav-count">{count}</span>}
+                  {updates !== undefined ? (
+                    <span className="nav-count update" title={t('mymods.updatesWaiting', { count: updates })}>
+                      ↑{updates}
+                    </span>
+                  ) : (
+                    count !== undefined && <span className="nav-count">{count}</span>
+                  )}
                 </button>
               </li>
             ))}

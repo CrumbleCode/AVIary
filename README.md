@@ -22,6 +22,12 @@ registry-tools/   validator, index builder, signer (used by the registry CI)
 fixtures/         fake build folders and test mod zips (no real game files)
 ```
 
+## Mod lists and sources
+
+- **Mod lists**: save which mods are on as a named list (a co-op set, a god-mode playthrough) and switch your whole set in one click. Share a list as one line of text (`AVIARY-LIST:…`); importing it installs the mods that are missing.
+- **Versions**: pick an older release of a mod on its page; the newest is the default.
+- **Sources**: besides aVIary's own checked list, players can add someone else's signed list or a GitHub repository under Settings → Sources. Those mods show as not checked by aVIary.
+
 ## Integrations
 
 - **Americas Launcher**: when it is installed, aVIary can read its settings (game folder, runner folders, language) and offer to use them, so you do not have to pick folders again. aVIary only reads them and never changes Americas Launcher's files.

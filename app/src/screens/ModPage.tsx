@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, BookOpen, Download, ExternalLink, History, Play, Puzzle, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
-import { api, latestVersion, tr } from '../api'
+import { api, compareVersions, latestVersion, tr } from '../api'
 import { buildName, modFit, modStatus, useCatalog, useInstalled } from '../hooks/data'
 import { useFlow } from '../flow/context'
 import { TrustBadges } from './Discover'
@@ -33,6 +34,7 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
   const installed = useInstalled()
   const flow = useFlow()
   const mod = catalog.data?.mods.find((m) => m.key === modKey)
+  const [picked, setPicked] = useState<string | null>(null)
   const back = (
     <button type="button" className="back" onClick={onBack}>
       <ArrowLeft size={16} />
@@ -44,6 +46,8 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
   const e = mod.entry
   const v = latestVersion(e)
   const status = modStatus(mod, installed.data)
+  const choices = e.versions.filter((x) => x.available !== false).sort((a, b) => compareVersions(b.version, a.version))
+  const chosen = picked ?? choices[0]?.version ?? ''
   const im = installed.data?.state.mods[mod.key]
   const build = buildName(catalog.data, installed.data?.build_id)
   const fit = modFit(mod, installed.data?.build_id)
@@ -72,7 +76,32 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
           <p className="fit-note">{t('mod.programNote', { programs: v!.launch!.map((l) => tr(l.label, lang)).join(', ') })}</p>
         )}
         <div className="mod-actions">
-          {blocked && !im ? (
+          {choices.length > 1 && !blocked && (
+            <label className="version-pick">
+              <span className="muted small">{t('mod.version')}</span>
+              <select className="select" value={chosen} onChange={(ev) => setPicked(ev.target.value)}>
+                {choices.map((c, i) => (
+                  <option key={c.version} value={c.version}>
+                    {c.version}
+                    {i === 0 ? ` (${t('mod.newest')})` : ''}
+                    {im?.version === c.version ? ` · ${t('discover.installed').toLowerCase()}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {choices.length > 1 && !blocked && picked && picked !== choices[0].version ? (
+            im?.version === picked ? null : (
+              <button
+                type="button"
+                className="btn-primary big"
+                onClick={() => (im ? flow.update(mod.key, e.name, picked) : flow.install(mod, picked))}
+              >
+                <Download size={18} />
+                {im ? t('mod.switchVersion', { version: picked }) : t('mod.installVersion', { version: picked })}
+              </button>
+            )
+          ) : blocked && !im ? (
             <p className="note">{blocked}</p>
           ) : status === 'none' ? (
             <button type="button" className="btn-primary big" onClick={() => flow.install(mod)}>

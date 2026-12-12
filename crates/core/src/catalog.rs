@@ -378,6 +378,8 @@ pub struct GhRelease {
     pub body: Option<String>,
     #[serde(default)]
     pub draft: bool,
+    #[serde(default)]
+    pub prerelease: bool,
     pub assets: Vec<GhAsset>,
 }
 

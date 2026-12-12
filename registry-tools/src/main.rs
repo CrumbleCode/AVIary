@@ -34,6 +34,22 @@ enum Cmd {
         /// Only check these mod files (e.g. the ones a pull request changes).
         #[arg(long)]
         only: Vec<PathBuf>,
+        /// The change comes from outside the curators: the selected files may only place files
+        /// (no programs, installers or ini changes).
+        #[arg(long)]
+        community: bool,
+    },
+    /// Add other GitHub releases of listed mods as extra versions, when the newest listed
+    /// version's rules fit them unchanged. Downloads each to check it.
+    Versions {
+        #[arg(default_value = ".")]
+        registry: PathBuf,
+        /// Only this mod id.
+        #[arg(long)]
+        id: Option<String>,
+        /// Keep at most this many versions per mod.
+        #[arg(long, default_value_t = 5)]
+        max: usize,
     },
     /// Merge builds.json and mods/*.json into dist/index.json.
     BuildIndex {
@@ -128,7 +144,9 @@ fn run(cli: Cli) -> Res<()> {
             registry,
             download,
             only,
-        } => validate_cmd(&registry, download, &only),
+            community,
+        } => validate_cmd(&registry, download, &only, community),
+        Cmd::Versions { registry, id, max } => versions_cmd(&registry, id.as_deref(), max),
         Cmd::BuildIndex {
             registry,
             out,
@@ -203,6 +221,143 @@ fn run(cli: Cli) -> Res<()> {
     }
 }
 
+/// See `Cmd::Versions`.
+fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
+    let reg = load_registry(dir)?;
+    let http = Net::new().map_err(err)?;
+    let tmp = std::env::temp_dir().join(format!("aviary-versions-{}", std::process::id()));
+    fs::create_dir_all(&tmp).map_err(err)?;
+    let strip = |t: &str| t.trim_start_matches(['v', 'V']).to_string();
+    let no_digits = |s: &str| {
+        s.chars()
+            .filter(|c| !c.is_ascii_digit())
+            .collect::<String>()
+    };
+    for (path, m) in &reg.mods {
+        if only.is_some_and(|o| o != m.id) {
+            continue;
+        }
+        let Some((owner, repo)) = github_owner_repo(&m.homepage) else {
+            continue;
+        };
+        let Some(base) = m.latest().cloned() else {
+            continue;
+        };
+        let releases: Vec<GhRelease> = match gh_json(
+            &http,
+            &format!("https://api.github.com/repos/{owner}/{repo}/releases?per_page=30"),
+        ) {
+            Ok(r) => r,
+            Err(e) => {
+                println!("{}: {e}", m.id);
+                continue;
+            }
+        };
+        let base_pre = base.version.contains('-');
+        let base_name = base
+            .asset
+            .url
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        let tag_zip = base.asset.url.contains("/archive/refs/tags/");
+        let mut entry = m.clone();
+        let mut added = vec![];
+        for rel in releases
+            .iter()
+            .filter(|r| !r.draft && (base_pre || !r.prerelease))
+        {
+            if entry.versions.len() >= max {
+                break;
+            }
+            let ver = strip(&rel.tag_name);
+            if entry.versions.iter().any(|v| strip(&v.version) == ver) {
+                continue;
+            }
+            // The same download under this release's version.
+            let (url, size_hint) = if tag_zip {
+                (
+                    format!(
+                        "https://github.com/{owner}/{repo}/archive/refs/tags/{}.zip",
+                        rel.tag_name
+                    ),
+                    0,
+                )
+            } else {
+                let want = base_name.replace(&base.version, &ver);
+                let a = rel.assets.iter().find(|a| a.name == want).or_else(|| {
+                    rel.assets
+                        .iter()
+                        .find(|a| no_digits(&a.name) == no_digits(&base_name))
+                });
+                match a {
+                    Some(a) => (a.browser_download_url.clone(), a.size),
+                    None => continue,
+                }
+            };
+            let file = tmp.join(format!("{}-{ver}", m.id));
+            if http
+                .download(&url, &[], &file, archive::MAX_ARCHIVE_BYTES, &|_, _| {})
+                .is_err()
+            {
+                continue;
+            }
+            let swap = |s: &str| s.replace(&base.version, &ver);
+            let mut v = base.clone();
+            v.version = ver.clone();
+            v.released = rel
+                .published_at
+                .clone()
+                .unwrap_or_default()
+                .chars()
+                .take(10)
+                .collect();
+            v.asset = Asset {
+                url: url.clone(),
+                sha256: crypto::sha256_file(&file).map_err(err)?,
+                size: fs::metadata(&file).map_err(err)?.len().max(size_hint),
+            };
+            v.builds = base
+                .builds
+                .keys()
+                .map(|b| (b.clone(), aviary_core::model::BuildStatus::Untested))
+                .collect();
+            v.install.iter_mut().for_each(|r| r.from = swap(&r.from));
+            v.launch.iter_mut().for_each(|l| l.from = swap(&l.from));
+            if let Some(i) = v.installer.as_mut() {
+                i.file = swap(&i.file);
+            }
+            v.reviewed = None;
+            v.available = true;
+            v.changelog =
+                rel.body.as_ref().filter(|b| !b.trim().is_empty()).map(|b| {
+                    Text::from([("en".to_string(), b.chars().take(700).collect::<String>())])
+                });
+            let mut probe = entry.clone();
+            probe.versions.push(v.clone());
+            let problems = validate::check_asset(&probe, &ver, &file);
+            let _ = fs::remove_file(&file);
+            if problems.is_empty() {
+                entry.versions.push(v);
+                added.push(ver);
+            } else {
+                println!("{} {ver}: skipped ({})", m.id, problems.join("; "));
+            }
+        }
+        if !added.is_empty() {
+            fs::write(
+                path,
+                serde_json::to_string_pretty(&entry).map_err(err)? + "\n",
+            )
+            .map_err(err)?;
+            println!("{}: added {}", m.id, added.join(", "));
+        }
+    }
+    let _ = fs::remove_dir_all(&tmp);
+    Ok(())
+}
+
 fn sig_path(index: &Path) -> PathBuf {
     let mut s = index.as_os_str().to_owned();
     s.push(".sig");
@@ -261,7 +416,7 @@ fn load_registry(dir: &Path) -> Res<Registry> {
     })
 }
 
-fn validate_cmd(dir: &Path, download: bool, only: &[PathBuf]) -> Res<()> {
+fn validate_cmd(dir: &Path, download: bool, only: &[PathBuf], community: bool) -> Res<()> {
     let mut reg = load_registry(dir)?;
     let known: Vec<String> = reg.builds.builds.iter().map(|b| b.id.clone()).collect();
     let mut ids = BTreeSet::new();
@@ -279,6 +434,9 @@ fn validate_cmd(dir: &Path, download: bool, only: &[PathBuf]) -> Res<()> {
         let mut p = validate::check_entry(m, &known, path.file_stem().and_then(|s| s.to_str()));
         if !ids.insert(m.id.clone()) {
             p.push(format!("id '{}' is used by two files", m.id));
+        }
+        if community && selected {
+            p.extend(validate::check_community(m));
         }
         for r in &m.requires {
             if !reg.mods.iter().any(|(_, o)| o.id == r.id) {

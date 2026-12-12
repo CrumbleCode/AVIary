@@ -18,6 +18,7 @@ pub mod error;
 pub mod guess;
 pub mod ini;
 pub mod library;
+pub mod lists;
 pub mod model;
 pub mod net;
 pub mod paths;

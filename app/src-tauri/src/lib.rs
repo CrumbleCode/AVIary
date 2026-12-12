@@ -416,6 +416,103 @@ async fn uninstall(app: AppState<'_>, key: String, cascade: bool) -> Res<Report>
     .await
 }
 
+// ----- mod lists -----------------------------------------------------------------------------------
+
+use aviary_core::lists::{ImportPreview, ListsView};
+
+/// Runs `f` with the engine and the active install.
+fn with_target<T: Send + 'static>(
+    app: &App,
+    f: impl FnOnce(
+        &aviary_core::session::Session,
+        aviary_core::engine::Target,
+    ) -> aviary_core::Result<T>,
+) -> Res<T> {
+    let s = lock(&app.session);
+    let builds = s.builds_offline();
+    let t = s.target(&builds, None)?;
+    Ok(f(&s, t)?)
+}
+
+#[tauri::command]
+async fn mod_lists(app: AppState<'_>) -> Res<ListsView> {
+    let app = app.inner().clone();
+    blocking(move || with_target(&app, |s, t| s.engine.lists(t))).await
+}
+
+#[tauri::command]
+async fn save_list(app: AppState<'_>, name: String, mods: Option<Vec<String>>) -> Res<ListsView> {
+    let app = app.inner().clone();
+    blocking(move || with_target(&app, |s, t| s.engine.save_list(t, &name, mods))).await
+}
+
+#[tauri::command]
+async fn rename_list(app: AppState<'_>, from: String, to: String) -> Res<ListsView> {
+    let app = app.inner().clone();
+    blocking(move || with_target(&app, |s, t| s.engine.rename_list(t, &from, &to))).await
+}
+
+#[tauri::command]
+async fn delete_list(app: AppState<'_>, name: String) -> Res<ListsView> {
+    let app = app.inner().clone();
+    blocking(move || with_target(&app, |s, t| s.engine.delete_list(t, &name))).await
+}
+
+#[tauri::command]
+async fn switch_list(app: AppState<'_>, name: String) -> Res<Report> {
+    let app = app.inner().clone();
+    blocking(move || with_target(&app, |s, t| s.engine.switch_list(t, &name))).await
+}
+
+/// A list as one line of text to share.
+#[tauri::command]
+async fn export_list(app: AppState<'_>, name: String) -> Res<String> {
+    let app = app.inner().clone();
+    blocking(move || {
+        let cat = catalog_for(&app, false);
+        with_target(&app, |s, t| {
+            let view = s.engine.lists(t)?;
+            let list = view
+                .lists
+                .iter()
+                .find(|l| l.name == name)
+                .ok_or_else(|| aviary_core::Error::NotFound(name.clone()))?;
+            let state = s.engine.state(t)?;
+            let build = t.build.family.clone().unwrap_or_else(|| t.build.id.clone());
+            let shared = aviary_core::lists::share(
+                &list.name,
+                &list.mods,
+                &cat,
+                &s.config.sources,
+                &state,
+                &build,
+            );
+            Ok(aviary_core::lists::encode(&shared))
+        })
+    })
+    .await
+}
+
+/// What importing a pasted list would do here.
+#[tauri::command]
+async fn import_preview(app: AppState<'_>, text: String) -> Res<ImportPreview> {
+    let app = app.inner().clone();
+    blocking(move || {
+        let list = aviary_core::lists::decode(&text)?;
+        let cat = catalog_for(&app, true);
+        with_target(&app, |s, t| {
+            let state = s.engine.state(t)?;
+            Ok(aviary_core::lists::preview(
+                list,
+                &cat,
+                &s.config.sources,
+                &state,
+            ))
+        })
+    })
+    .await
+}
+
 /// Starts one of a mod's own programs (a co-op launcher, a companion app). Only a file aVIary placed
 /// for that mod and that is unchanged since; it runs from its own folder and aVIary does not wait.
 #[tauri::command]
@@ -882,6 +979,13 @@ pub fn run() {
             previous_version,
             uninstall,
             launch_program,
+            mod_lists,
+            save_list,
+            rename_list,
+            delete_list,
+            switch_list,
+            export_list,
+            import_preview,
             run_installer,
             set_foreign_enabled,
             safe_mode,

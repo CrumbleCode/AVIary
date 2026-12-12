@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { listen } from '@tauri-apps/api/event'
 import { api, toUiError, tr, type CatalogMod, type InstallPlan, type Report, type UiError } from '../api'
@@ -6,12 +6,9 @@ import { Dialog } from '../components/Dialog'
 import { ErrorBox } from '../components/ErrorBox'
 import { ConflictIcon, Loading, SuccessIcon } from '../components/Visuals'
 import { useBoot, useInstalled, useRefresh } from '../hooks/data'
-import { useQueryClient } from '@tanstack/react-query'
-import { keys } from '../hooks/data'
 
 type Step =
   | { kind: 'idle' }
-  | { kind: 'safety'; then: () => void }
   | { kind: 'confirm'; title: string; text: string[]; yes: string; then: () => void; illustration?: 'conflict' }
   | { kind: 'choose'; a: { key: string; name: string }; b: { key: string; name: string }; pick: (key: string) => void }
   | { kind: 'busy'; label: string }
@@ -27,12 +24,7 @@ export function FlowProvider({ children }: { children: ReactNode }) {
   const boot = useBoot()
   const installed = useInstalled(!!boot.data?.active)
   const refresh = useRefresh()
-  const qc = useQueryClient()
   const lang = i18n.language
-  const safetySeen = useRef(false)
-  useEffect(() => {
-    if (boot.data?.safety_notice_seen) safetySeen.current = true
-  }, [boot.data?.safety_notice_seen])
 
   useEffect(() => {
     const un = listen<[number, number | null]>('download-progress', (e) => {
@@ -82,20 +74,8 @@ export function FlowProvider({ children }: { children: ReactNode }) {
     [fail, refresh],
   )
 
-  const withSafety = useCallback(
-    (then: () => void) => {
-      if (safetySeen.current) return then()
-      setStep({
-        kind: 'safety',
-        then: () => {
-          safetySeen.current = true
-          void api.setPrefs({ safety_notice_seen: true }).then((b) => qc.setQueryData(keys.boot, b))
-          then()
-        },
-      })
-    },
-    [qc],
-  )
+  // The "before your first mod" notice is gone (owner's decision); kept as a pass-through.
+  const withSafety = useCallback((then: () => void) => then(), [])
 
   const install = useCallback(
     (mod: CatalogMod, version?: string) => {
@@ -310,21 +290,6 @@ function FlowDialogs({ step, progress, close }: { step: Step; progress: number |
   switch (step.kind) {
     case 'idle':
       return null
-    case 'safety':
-      return (
-        <Dialog
-          open
-          title={t('dialogs.safetyTitle')}
-          onClose={close}
-          actions={
-            <button type="button" className="btn-primary" onClick={step.then} autoFocus>
-              {t('dialogs.safetyOk')}
-            </button>
-          }
-        >
-          <p>{t('dialogs.safetyText')}</p>
-        </Dialog>
-      )
     case 'confirm':
       return (
         <Dialog

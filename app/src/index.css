@@ -359,3 +359,21 @@ button.choice:hover .choice-cta { color: var(--accent-text); }
 .pop-tier.popular { color: var(--success, #3ddc97); background: rgb(61 220 151 / 0.1); border-color: rgb(61 220 151 / 0.24); }
 .pop-tier.rising { color: var(--info); background: rgb(92 184 255 / 0.1); border-color: rgb(92 184 255 / 0.22); }
 .facts li span svg { vertical-align: -2px; }
+.page-head .refresh { margin-left: auto; min-height: 38px; }
+.spin { animation: spin 0.8s linear infinite; }
+
+/* Mod lists */
+.lists-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; padding: 14px 16px; margin-bottom: 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-1); }
+.lists-pick { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+.lists-pick .select { min-height: 36px; font-weight: 600; }
+.lists-help { flex-basis: 100%; margin: 0; }
+.row.wrap { flex-wrap: wrap; }
+.btn-secondary.small, .btn-ghost.small { min-height: 32px; padding: 0 12px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.search.wide { width: 100%; }
+.search.code { min-height: 90px; padding: 10px 12px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; word-break: break-all; }
+.import-list { list-style: none; margin: 10px 0; padding: 0; max-height: 260px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.import-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); }
+code.block { display: block; margin-top: 4px; word-break: break-all; }
+.version-pick { display: inline-flex; align-items: center; gap: 8px; }
+.version-pick .select { min-height: 40px; }
+.nav-count.update { background: var(--accent); color: var(--on-accent); }

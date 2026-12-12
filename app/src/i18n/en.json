@@ -30,7 +30,8 @@
     "copy": "Copy",
     "copied": "Copied",
     "on": "On",
-    "off": "Off"
+    "off": "Off",
+    "save": "Save"
   },
   "wizard": {
     "welcomeTitle": "Welcome",
@@ -77,7 +78,9 @@
     "view": "View",
     "showUnavailable_one": "Show {{count}} mod that doesn't work with {{build}}",
     "showUnavailable_other": "Show {{count}} mods that don't work with {{build}}",
-    "hideUnavailable": "Hide mods that don't work with {{build}}"
+    "hideUnavailable": "Hide mods that don't work with {{build}}",
+    "refresh": "Refresh",
+    "refreshHelp": "Get the newest list of mods"
   },
   "categories": {
     "all": "All",
@@ -87,7 +90,8 @@
     "camera": "Camera",
     "coop": "Co-op",
     "menus": "Menus",
-    "tools": "Tools"
+    "tools": "Tools",
+    "characters": "Characters"
   },
   "mod": {
     "howToUse": "How do you use it?",
@@ -103,7 +107,7 @@
     "license": "License: {{license}}",
     "downloads": "{{count}} downloads",
     "viewOnGithub": "View on GitHub",
-    "version": "Version {{version}}",
+    "version": "Version",
     "turnOff": "Turn off",
     "turnOn": "Turn on",
     "remove": "Remove",
@@ -116,7 +120,10 @@
     "inOfficialList": "In the aVIary list: open source, the download is checked file by file and holds no installers or game files. Not tried in the game yet.",
     "ownInstaller": "This mod was put in place by its own installer. It cannot be switched on and off; removing it opens that installer.",
     "installerNote": "This mod comes with its own installer. aVIary downloads and checks it, then starts it for you. It cannot be switched on and off, but it can be removed.",
-    "programNote": "Once installed you can open {{programs}} here with one click."
+    "programNote": "Once installed you can open {{programs}} here with one click.",
+    "newest": "newest",
+    "installVersion": "Install {{version}}",
+    "switchVersion": "Switch to {{version}}"
   },
   "mymods": {
     "title": "My mods",
@@ -138,7 +145,9 @@
     "stats_total": "Installed",
     "stats_on": "Switched on",
     "stats_updates": "Updates",
-    "ownInstaller": "Own installer"
+    "ownInstaller": "Own installer",
+    "updatesWaiting_one": "{{count}} update waiting",
+    "updatesWaiting_other": "{{count}} updates waiting"
   },
   "settings": {
     "title": "Settings",
@@ -178,9 +187,6 @@
     "appearance": "Appearance"
   },
   "dialogs": {
-    "safetyTitle": "Before your first mod",
-    "safetyText": "Mods are small programs that run along with your game. We only show mods that we have checked, but complete safety doesn't exist.",
-    "safetyOk": "I understand",
     "depTitle": "A helper program is needed",
     "depText": "{{mod}} needs a helper program: {{helpers}}. Install both?",
     "depYes": "Yes, install both",
@@ -271,5 +277,40 @@
     "forksLabel": "Forks",
     "onSite": "On {{site}}",
     "externalHelp": "Numbers from {{site}}, checked on {{date}}."
+  },
+  "lists": {
+    "title": "Mod list",
+    "new": "New list",
+    "rename": "Rename",
+    "share": "Share",
+    "import": "Import",
+    "delete": "Delete list",
+    "deleteHelp": "Deletes this list; your mods stay installed.",
+    "help": "A mod list remembers which mods are on. Switch lists to change your whole set at once; mods stay installed. Mods with their own installer are not part of lists.",
+    "switching": "Switching to {{name}}…",
+    "newTitle": "New mod list",
+    "newText": "The new list starts with the mods that are on now. Switch mods on and off afterwards; the list remembers.",
+    "renameTitle": "Rename list",
+    "namePlaceholder": "e.g. Co-op night",
+    "create": "Create",
+    "shareTitle": "Share “{{name}}”",
+    "shareText": "Copy this line and post it anywhere (Reddit, Discord). Others paste it under Import; aVIary installs what they miss.",
+    "copy": "Copy",
+    "importTitle": "Import a mod list",
+    "importText": "Paste a mod list (the line that starts with AVIARY-LIST:).",
+    "check": "Check",
+    "importing": "Setting up {{name}}…",
+    "installAndSwitch_one": "Install {{count}} mod and switch",
+    "installAndSwitch_other": "Install {{count}} mods and switch",
+    "switchNow": "Switch to this list",
+    "counts": "{{install}} to install, {{have}} already here",
+    "newSources": "Some mods come from lists or GitHub repos that aVIary has not checked. Continuing adds these sources:",
+    "status": {
+      "installed": "Already here",
+      "install": "Will be installed",
+      "needs_source": "New source",
+      "not_found": "Not found",
+      "not_switchable": "Own installer"
+    }
   }
 }

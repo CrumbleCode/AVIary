@@ -794,6 +794,9 @@ impl Engine {
             )?);
             restore_backups(&mut tx, &self.dirs, &mut state, &roots, k)?;
             state.mods.remove(k);
+            for l in state.lists.iter_mut() {
+                l.mods.retain(|x| x != k);
+            }
             report.done.push(format!("uninstall:{k}"));
         }
         remove_empty_dirs(&mut tx, &mut state, &roots)?;
@@ -1090,7 +1093,145 @@ impl Engine {
         Ok(report)
     }
 
-    /// Where the "Play" button should point: the build's own launcher when known.
+    // ----- mod lists ------------------------------------------------------------------------------
+
+    /// The install's mod lists; the active one shows what is on now.
+    pub fn lists(&self, t: Target) -> Result<crate::lists::ListsView> {
+        Ok(crate::lists::view(&self.state(t)?))
+    }
+
+    /// Saves a list: `mods` given, or what is on right now. Changes no files.
+    pub fn save_list(
+        &self,
+        t: Target,
+        name: &str,
+        mods: Option<Vec<String>>,
+    ) -> Result<crate::lists::ListsView> {
+        let name = crate::lists::check_name(name)?;
+        let (_, mut state) = self.prepare(t)?;
+        let mods = mods.unwrap_or_else(|| crate::lists::current(&state));
+        Self::keep_active_list(&mut state);
+        match state.lists.iter_mut().find(|l| l.name == name) {
+            Some(l) => l.mods = mods,
+            None => state.lists.push(crate::lists::ModList { name, mods }),
+        }
+        state.save(&self.dirs)?;
+        Ok(crate::lists::view(&state))
+    }
+
+    pub fn rename_list(&self, t: Target, from: &str, to: &str) -> Result<crate::lists::ListsView> {
+        let to = crate::lists::check_name(to)?;
+        let (_, mut state) = self.prepare(t)?;
+        Self::keep_active_list(&mut state);
+        if state.lists.iter().any(|l| l.name == to) {
+            return Err(Error::Conflict(format!(
+                "there is already a list called {to}"
+            )));
+        }
+        let l = state
+            .lists
+            .iter_mut()
+            .find(|l| l.name == from)
+            .ok_or_else(|| Error::NotFound(from.into()))?;
+        l.name = to.clone();
+        if crate::lists::active_name(&state) == from {
+            state.active_list = Some(to);
+        }
+        state.save(&self.dirs)?;
+        Ok(crate::lists::view(&state))
+    }
+
+    /// Deletes a list (not the active one; switch first). Mods stay installed.
+    pub fn delete_list(&self, t: Target, name: &str) -> Result<crate::lists::ListsView> {
+        let (_, mut state) = self.prepare(t)?;
+        if crate::lists::active_name(&state) == name {
+            return Err(Error::Invalid(
+                "switch to another list before deleting this one".into(),
+            ));
+        }
+        state.lists.retain(|l| l.name != name);
+        state.save(&self.dirs)?;
+        Ok(crate::lists::view(&state))
+    }
+
+    /// Stores what is on now in the active list, so switching back restores it.
+    fn keep_active_list(state: &mut InstallState) {
+        let active = crate::lists::active_name(state);
+        let now = crate::lists::current(state);
+        match state.lists.iter_mut().find(|l| l.name == active) {
+            Some(l) => l.mods = now,
+            None => state.lists.insert(
+                0,
+                crate::lists::ModList {
+                    name: active,
+                    mods: now,
+                },
+            ),
+        }
+    }
+
+    /// Switches to a list: its mods (and the helpers they need) on, every other switchable mod off.
+    /// Mods in the list that are not installed are reported as `missing:<key>`.
+    pub fn switch_list(&self, t: Target, name: &str) -> Result<Report> {
+        let (roots, mut state) = self.prepare(t)?;
+        if state.safe_mode.is_some() {
+            return Err(Error::Invalid(
+                "\"Play without mods\" is on; switch it off first".into(),
+            ));
+        }
+        Self::keep_active_list(&mut state);
+        let list = state
+            .lists
+            .iter()
+            .find(|l| l.name == name)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(name.into()))?;
+        let mut report = Report::default();
+        // What must be on: the list's mods and, recursively, what they need.
+        let mut want: Vec<String> = vec![];
+        let mut todo: Vec<String> = list.mods.clone();
+        while let Some(k) = todo.pop() {
+            if want.contains(&k) {
+                continue;
+            }
+            match state.mods.get(&k) {
+                Some(m) => {
+                    todo.extend(m.requires.iter().cloned());
+                    want.push(k);
+                }
+                None => report.done.push(format!("missing:{k}")),
+            }
+        }
+        let mut tx = Tx::begin(&self.dirs, &t.install.id, "switch_list")?;
+        let keys: Vec<String> = crate::lists::switchable(&state)
+            .map(|m| m.key.clone())
+            .collect();
+        for k in keys.iter().filter(|k| !want.contains(k)) {
+            let mut m = state.mods[k].clone();
+            if m.enabled {
+                report
+                    .changed_files
+                    .extend(toggle(&mut tx, &roots, &mut m, false)?);
+                report.done.push(format!("off:{k}"));
+                state.mods.insert(k.clone(), m);
+            }
+        }
+        for k in &want {
+            let mut m = state.mods[k].clone();
+            if !m.enabled {
+                check_enable_conflicts(&state, &m)?;
+                report
+                    .changed_files
+                    .extend(toggle(&mut tx, &roots, &mut m, true)?);
+                report.done.push(format!("on:{k}"));
+                state.mods.insert(k.clone(), m);
+            }
+        }
+        state.active_list = Some(name.to_string());
+        tx.commit(&state)?;
+        Ok(report)
+    }
+
     /// One of a mod's programs, ready to start: only a file aVIary placed for that mod, while the
     /// mod is on, and only if it is still the exact file that was placed.
     pub fn program(&self, t: Target, key: &str, index: usize) -> Result<RunProgram> {
@@ -1168,6 +1309,7 @@ impl Engine {
         Ok(RunProgram { path, args })
     }
 
+    /// Where the "Play" button should point: the build's own launcher when known.
     pub fn play_target(&self, t: Target) -> Option<PathBuf> {
         let play = t.build.play.as_ref()?;
         let roots = t.roots();

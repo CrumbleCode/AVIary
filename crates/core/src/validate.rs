@@ -143,7 +143,16 @@ pub fn check_entry(m: &ModEntry, known_builds: &[String], file_stem: Option<&str
                 format!("https://github.com/{owner}/{repo}/releases/download/").to_lowercase();
             let tag_zip =
                 format!("https://github.com/{owner}/{repo}/archive/refs/tags/").to_lowercase();
-            if !url.starts_with(&release) && !(url.starts_with(&tag_zip) && url.ends_with(".zip")) {
+            // A repository without releases: the zip of one exact commit (it never changes).
+            let commit_zip = format!("https://github.com/{owner}/{repo}/archive/").to_lowercase();
+            let is_commit_zip = url
+                .strip_prefix(&commit_zip)
+                .and_then(|r| r.strip_suffix(".zip"))
+                .is_some_and(|sha| sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit()));
+            if !url.starts_with(&release)
+                && !(url.starts_with(&tag_zip) && url.ends_with(".zip"))
+                && !is_commit_zip
+            {
                 p.push(format!(
                     "{tag}: asset must be a release download from {owner}/{repo}"
                 ));
@@ -216,6 +225,31 @@ pub fn check_entry(m: &ModEntry, known_builds: &[String], file_stem: Option<&str
             if !known_builds.is_empty() && !known_builds.contains(b) {
                 p.push(format!("{tag}: unknown build '{b}'"));
             }
+        }
+    }
+    p
+}
+
+/// Extra rules for entries a mod author submits (not a curator): files only, all of them
+/// switchable. No programs, launch buttons, own installers or ini changes.
+pub fn check_community(m: &ModEntry) -> Problems {
+    let mut p = Problems::new();
+    for v in &m.versions {
+        let tag = format!("version {}", v.version);
+        if v.install.iter().any(|r| r.program) || !v.launch.is_empty() {
+            p.push(format!(
+                "{tag}: programs (.exe) are only added by aVIary's curators"
+            ));
+        }
+        if v.installer.is_some() {
+            p.push(format!(
+                "{tag}: own installers are only added by aVIary's curators"
+            ));
+        }
+        if !v.ini.is_empty() {
+            p.push(format!(
+                "{tag}: ini changes are only added by aVIary's curators"
+            ));
         }
     }
     p
