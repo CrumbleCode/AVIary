@@ -1,0 +1,148 @@
+//! What AVIary has put into one build: every file, who owns it and whether it is on.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::config::write_json_atomic;
+use crate::error::{IoContext, Result};
+use crate::model::ModKind;
+use crate::paths::{DataDirs, TokenPath};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileRecord {
+    pub path: TokenPath,
+    /// Path inside the mod's archive, to restore the file from the library.
+    #[serde(default)]
+    pub from: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// A file that was in the way and that AVIary set aside, to be put back on uninstall.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BackupRecord {
+    pub original: TokenPath,
+    /// Path inside `backups\<install-id>\`.
+    pub stored: String,
+    pub sha256: String,
+    /// The mod whose install moved it.
+    pub for_mod: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InstalledMod {
+    /// Catalog key: the mod id for the official list, `<source>/<id>` otherwise.
+    pub key: String,
+    pub id: String,
+    pub name: String,
+    pub source: String,
+    pub version: String,
+    pub enabled: bool,
+    #[serde(default)]
+    pub kind: ModKind,
+    pub files: Vec<FileRecord>,
+    #[serde(default)]
+    pub claims: Vec<TokenPath>,
+    /// Keys of mods this one needs.
+    #[serde(default)]
+    pub requires: Vec<String>,
+    #[serde(default)]
+    pub keep_on_update: Vec<TokenPath>,
+    pub installed_at: String,
+    #[serde(default)]
+    pub how_to_use: BTreeMap<String, String>,
+}
+
+/// Mods that "Play without mods" switched off, to switch back on later.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SafeMode {
+    pub ours: Vec<String>,
+    pub foreign: Vec<TokenPath>,
+    pub since: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InstallState {
+    pub schema: u32,
+    pub install_id: String,
+    #[serde(default)]
+    pub mods: BTreeMap<String, InstalledMod>,
+    #[serde(default)]
+    pub backups: Vec<BackupRecord>,
+    /// Manually placed files AVIary switched off (renamed to `.off`).
+    #[serde(default)]
+    pub foreign_disabled: Vec<TokenPath>,
+    #[serde(default)]
+    pub safe_mode: Option<SafeMode>,
+    /// Folders AVIary created in the build (removed again once empty).
+    #[serde(default)]
+    pub created_dirs: Vec<TokenPath>,
+}
+
+impl InstallState {
+    pub fn new(install_id: &str) -> Self {
+        Self {
+            schema: 1,
+            install_id: install_id.into(),
+            mods: BTreeMap::new(),
+            backups: vec![],
+            foreign_disabled: vec![],
+            safe_mode: None,
+            created_dirs: vec![],
+        }
+    }
+
+    pub fn path(dirs: &DataDirs, install_id: &str) -> std::path::PathBuf {
+        dirs.state().join(format!("{install_id}.json"))
+    }
+
+    pub fn load(dirs: &DataDirs, install_id: &str) -> Result<Self> {
+        let p = Self::path(dirs, install_id);
+        match std::fs::read(&p) {
+            Ok(b) => serde_json::from_slice(&b).ctx(|| p.display().to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::new(install_id)),
+            Err(e) => Err(e).ctx(|| format!("reading {}", p.display())),
+        }
+    }
+
+    pub fn save(&self, dirs: &DataDirs) -> Result<()> {
+        write_json_atomic(&Self::path(dirs, &self.install_id), self)
+    }
+
+    /// The mod that owns a path (on or off), if any.
+    pub fn owner_of(&self, path: &TokenPath) -> Option<&InstalledMod> {
+        let key = path.to_string().to_lowercase();
+        self.mods.values().find(|m| {
+            m.files
+                .iter()
+                .any(|f| f.path.to_string().to_lowercase() == key)
+        })
+    }
+
+    /// Installed mods that need `key`.
+    pub fn dependents(&self, key: &str) -> Vec<&InstalledMod> {
+        self.mods
+            .values()
+            .filter(|m| m.requires.iter().any(|r| r == key))
+            .collect()
+    }
+}
+
+/// Removes the state file of an install (when the user removes the install from AVIary).
+pub fn forget(dirs: &DataDirs, install_id: &str) -> Result<()> {
+    let p = InstallState::path(dirs, install_id);
+    match std::fs::remove_file(&p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).ctx(|| p.display().to_string()),
+    }
+}
+
+/// `<path>.off`: the name of a switched-off file.
+pub fn off_path(p: &Path) -> std::path::PathBuf {
+    let mut s = p.as_os_str().to_owned();
+    s.push(".off");
+    std::path::PathBuf::from(s)
+}

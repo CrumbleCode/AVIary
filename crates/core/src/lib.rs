@@ -1,4 +1,30 @@
 //! AVIary engine. No UI code lives here; the CLI and the Tauri app are thin layers on top.
+//!
+//! - [`catalog`]: mods from all sources (official signed list, other lists, GitHub repos)
+//! - [`detect`] and [`americas`]: finding builds, importing Americas Launcher's settings
+//! - [`library`]: downloading, verifying and extracting mod versions
+//! - [`engine`]: install, on/off, update, roll back, uninstall, safe mode, repair
+//! - [`tx`]: the journal that makes every change undoable after a crash
+
+pub mod americas;
+pub mod archive;
+pub mod catalog;
+pub mod config;
+pub mod crypto;
+pub mod detect;
+pub mod engine;
+pub mod error;
+pub mod guess;
+pub mod library;
+pub mod model;
+pub mod net;
+pub mod paths;
+pub mod rules;
+pub mod state;
+pub mod tx;
+pub mod validate;
+
+pub use error::{Error, Result};
 
 /// The application's code name, used for data folders such as `%LOCALAPPDATA%\aviary`.
 pub const APP_ID: &str = "aviary";
@@ -6,12 +32,5 @@ pub const APP_ID: &str = "aviary";
 /// Version of the engine, taken from the workspace.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn app_id_is_lowercase() {
-        assert_eq!(APP_ID, APP_ID.to_lowercase());
-    }
-}
+/// Built-in build definitions (same format as the registry's `builds.json`).
+pub const DEFAULT_BUILDS: &str = include_str!("../data/builds.json");

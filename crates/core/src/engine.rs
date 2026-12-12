@@ -1,0 +1,1440 @@
+//! The operations: install, switch on/off, update, roll back, uninstall, manually placed files, safe mode
+//! and repair. Every change to a build folder runs inside one journaled transaction (`tx`).
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::Serialize;
+
+use crate::catalog::{Catalog, CatalogMod, Trust};
+use crate::config::Install;
+use crate::crypto::sha256_file;
+use crate::error::{Error, Result};
+use crate::guess::{PROXY_NAMES, guess};
+use crate::library::{self, Item};
+use crate::model::{BuildDef, BuildStatus, ModKind, ModVersion, compare_versions, localized};
+use crate::net::{Http, Progress};
+use crate::paths::{DataDirs, RootToken, Roots, TokenPath};
+use crate::rules::{self, Placement};
+use crate::state::{BackupRecord, FileRecord, InstallState, InstalledMod, SafeMode, off_path};
+use crate::tx::{self, Recovery, Tx};
+
+/// Tells whether game processes are running.
+pub trait ProcessProbe: Send + Sync {
+    fn running(&self, names: &[String]) -> Vec<String>;
+}
+
+/// The real probe, using the process list.
+pub struct SystemProbe;
+
+impl ProcessProbe for SystemProbe {
+    fn running(&self, names: &[String]) -> Vec<String> {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let mut sys = System::new();
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        let mut out: Vec<String> = sys
+            .processes()
+            .values()
+            .map(|p| p.name().to_string_lossy().to_string())
+            .filter(|n| names.iter().any(|w| w.eq_ignore_ascii_case(n)))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+}
+
+pub struct Engine {
+    pub dirs: DataDirs,
+    pub http: Arc<dyn Http>,
+    pub probe: Arc<dyn ProcessProbe>,
+}
+
+/// The build an operation works on.
+#[derive(Clone, Copy)]
+pub struct Target<'a> {
+    pub install: &'a Install,
+    pub build: &'a BuildDef,
+}
+
+impl Target<'_> {
+    pub fn roots(&self) -> Roots {
+        self.install.roots(self.build)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    Install,
+    Update,
+    Enable,
+    Nothing,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PlannedMod {
+    pub key: String,
+    pub name: String,
+    pub version: String,
+    pub action: Action,
+    pub dependency: bool,
+    pub trust: Trust,
+    pub kind: ModKind,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PlanConflict {
+    pub new_key: String,
+    pub new_name: String,
+    pub other_key: String,
+    pub other_name: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PlanWarning {
+    Untested {
+        key: String,
+        name: String,
+    },
+    Unverified {
+        key: String,
+        name: String,
+        source: String,
+    },
+    Hotkey {
+        key: String,
+        name: String,
+        other: String,
+        hotkey: String,
+    },
+    ForeignFile {
+        path: String,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InstallPlan {
+    pub steps: Vec<PlannedMod>,
+    pub conflicts: Vec<PlanConflict>,
+    pub warnings: Vec<PlanWarning>,
+    /// Why this cannot be installed at all, when it cannot.
+    pub blocked: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Report {
+    pub done: Vec<String>,
+    /// Files the user changed, which AVIary left alone or kept in backups.
+    pub changed_files: Vec<String>,
+    /// Manually placed files moved aside to make room.
+    pub backed_up: Vec<String>,
+    pub how_to_use: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ForeignFile {
+    pub path: String,
+    pub name: String,
+    pub enabled: bool,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProblemKind {
+    Missing,
+    Changed,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Problem {
+    pub key: String,
+    pub name: String,
+    pub path: String,
+    pub kind: ProblemKind,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RepairReport {
+    pub recovery: Option<Recovery>,
+    pub problems: Vec<Problem>,
+    pub roots_missing: bool,
+}
+
+fn lower(t: &TokenPath) -> String {
+    t.to_string().to_lowercase()
+}
+
+fn now() -> String {
+    chrono::Utc::now().to_rfc3339()
+}
+
+/// Converts a folder inside the roots back to a token path (for folders AVIary creates).
+fn to_token(roots: &Roots, p: &Path) -> Option<TokenPath> {
+    let mk = |root: RootToken, base: &Path| -> Option<TokenPath> {
+        let rel = p.strip_prefix(base).ok()?;
+        let rel: Vec<String> = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().to_string())
+            .collect();
+        Some(TokenPath {
+            root,
+            rel: rel.join("/"),
+        })
+    };
+    mk(RootToken::Mods, &roots.mods).or_else(|| mk(RootToken::Exe, &roots.exe))
+}
+
+impl Engine {
+    pub fn new(dirs: DataDirs, http: Arc<dyn Http>, probe: Arc<dyn ProcessProbe>) -> Self {
+        Self { dirs, http, probe }
+    }
+
+    pub fn state(&self, t: Target) -> Result<InstallState> {
+        InstallState::load(&self.dirs, &t.install.id)
+    }
+
+    /// Refuses to change anything while the game runs.
+    pub fn guard(&self, t: Target) -> Result<()> {
+        let running = self.probe.running(&t.build.processes);
+        if running.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::GameRunning(running.join(", ")))
+        }
+    }
+
+    fn check_roots(&self, t: Target) -> Result<Roots> {
+        let roots = t.roots();
+        if !t.install.exe.is_file() {
+            return Err(Error::FolderMissing(t.install.exe_dir()));
+        }
+        Ok(roots)
+    }
+
+    fn prepare(&self, t: Target) -> Result<(Roots, InstallState)> {
+        self.guard(t)?;
+        let roots = self.check_roots(t)?;
+        tx::recover(&self.dirs, &t.install.id)?;
+        Ok((roots, self.state(t)?))
+    }
+
+    // ----- planning -------------------------------------------------------------------------------
+
+    /// Works out what installing `key` (at `version`, default newest) involves: helpers it needs,
+    /// conflicts with mods that are on, and warnings.
+    pub fn plan_install(
+        &self,
+        t: Target,
+        catalog: &Catalog,
+        key: &str,
+        version: Option<&str>,
+    ) -> Result<InstallPlan> {
+        let state = self.state(t)?;
+        let mut plan = InstallPlan {
+            steps: vec![],
+            conflicts: vec![],
+            warnings: vec![],
+            blocked: None,
+        };
+        let root = catalog
+            .get(key)
+            .ok_or_else(|| Error::NotFound(key.into()))?;
+        let mut visiting = HashSet::new();
+        self.plan_one(
+            t,
+            catalog,
+            &state,
+            root,
+            version,
+            false,
+            &mut plan,
+            &mut visiting,
+        )?;
+
+        // Conflicts: claimed files and literal targets against mods that are on and not being replaced.
+        let planned: HashSet<&str> = plan.steps.iter().map(|s| s.key.as_str()).collect();
+        for step in plan
+            .steps
+            .iter()
+            .filter(|s| matches!(s.action, Action::Install | Action::Update | Action::Enable))
+        {
+            let Some(cm) = catalog.get(&step.key) else {
+                continue;
+            };
+            let targets = claimed_targets(cm, &step.version, &state);
+            for m in state
+                .mods
+                .values()
+                .filter(|m| m.enabled && !planned.contains(m.key.as_str()))
+            {
+                let theirs: HashSet<String> = m
+                    .claims
+                    .iter()
+                    .map(lower)
+                    .chain(m.files.iter().map(|f| lower(&f.path)))
+                    .collect();
+                if let Some(p) = targets.iter().find(|p| theirs.contains(*p)) {
+                    plan.conflicts.push(PlanConflict {
+                        new_key: step.key.clone(),
+                        new_name: step.name.clone(),
+                        other_key: m.key.clone(),
+                        other_name: m.name.clone(),
+                        path: p.clone(),
+                    });
+                }
+                for c in &cm.entry.conflicts {
+                    if m.id == *c && !plan.conflicts.iter().any(|x| x.other_key == m.key) {
+                        plan.conflicts.push(PlanConflict {
+                            new_key: step.key.clone(),
+                            new_name: step.name.clone(),
+                            other_key: m.key.clone(),
+                            other_name: m.name.clone(),
+                            path: String::new(),
+                        });
+                    }
+                }
+            }
+            // Hotkeys: warning only.
+            for hk in &cm.entry.claims.hotkeys {
+                for m in state
+                    .mods
+                    .values()
+                    .filter(|m| m.enabled && m.key != step.key)
+                {
+                    if let Some(other) = catalog.get(&m.key)
+                        && other
+                            .entry
+                            .claims
+                            .hotkeys
+                            .iter()
+                            .any(|h| h.eq_ignore_ascii_case(hk))
+                    {
+                        plan.warnings.push(PlanWarning::Hotkey {
+                            key: step.key.clone(),
+                            name: step.name.clone(),
+                            other: m.name.clone(),
+                            hotkey: hk.clone(),
+                        });
+                    }
+                }
+            }
+            // Files already there that are not ours.
+            let roots = t.roots();
+            for p in &targets {
+                let Ok(tp) = TokenPath::parse(p) else {
+                    continue;
+                };
+                if tp.is_dir() || state.owner_of(&tp).is_some() {
+                    continue;
+                }
+                let on = tp.resolve(&roots);
+                if on.exists() || off_path(&on).exists() {
+                    plan.warnings.push(PlanWarning::ForeignFile {
+                        path: tp.to_string(),
+                    });
+                }
+            }
+        }
+        Ok(plan)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn plan_one<'c>(
+        &self,
+        t: Target,
+        catalog: &'c Catalog,
+        state: &InstallState,
+        cm: &'c CatalogMod,
+        version: Option<&str>,
+        dependency: bool,
+        plan: &mut InstallPlan,
+        visiting: &mut HashSet<String>,
+    ) -> Result<()> {
+        if !visiting.insert(cm.key.clone()) {
+            return Ok(());
+        }
+        let v = match version {
+            Some(v) => cm
+                .entry
+                .version(v)
+                .ok_or_else(|| Error::NotFound(format!("{} {v}", cm.key)))?,
+            None => cm.entry.latest().ok_or_else(|| {
+                Error::NotFound(format!("{} has no downloadable version", cm.key))
+            })?,
+        };
+        let status = v.status_for(&t.build.id);
+        if status == BuildStatus::Broken && plan.blocked.is_none() {
+            plan.blocked = Some(format!(
+                "{} does not work with {}",
+                cm.entry.name, t.build.name
+            ));
+        }
+        if !t.build.exe_files
+            && v.install.iter().any(|r| r.to.starts_with("{exe}"))
+            && plan.blocked.is_none()
+        {
+            plan.blocked = Some(format!(
+                "{} needs files beside the game, which is not possible with {}",
+                cm.entry.name, t.build.name
+            ));
+        }
+        if status == BuildStatus::Untested && cm.trust != Trust::Unverified {
+            plan.warnings.push(PlanWarning::Untested {
+                key: cm.key.clone(),
+                name: cm.entry.name.clone(),
+            });
+        }
+        if cm.trust == Trust::Unverified {
+            plan.warnings.push(PlanWarning::Unverified {
+                key: cm.key.clone(),
+                name: cm.entry.name.clone(),
+                source: cm.source_name.clone(),
+            });
+        }
+        // Helpers first.
+        for req in &cm.entry.requires {
+            let dep = catalog
+                .resolve_requirement(&cm.source_id, &req.id)
+                .ok_or_else(|| {
+                    Error::NotFound(format!(
+                        "{} needs '{}', which is not in any list",
+                        cm.entry.name, req.id
+                    ))
+                })?;
+            let need_min = req.min.as_deref();
+            let installed = state.mods.get(&dep.key);
+            let ok_version = |ver: &str| {
+                need_min.is_none_or(|min| compare_versions(ver, min) != std::cmp::Ordering::Less)
+            };
+            match installed {
+                Some(m) if ok_version(&m.version) => {
+                    if !m.enabled {
+                        plan.steps.push(PlannedMod {
+                            key: dep.key.clone(),
+                            name: dep.entry.name.clone(),
+                            version: m.version.clone(),
+                            action: Action::Enable,
+                            dependency: true,
+                            trust: dep.trust,
+                            kind: dep.entry.kind,
+                        });
+                    }
+                }
+                _ => self.plan_one(t, catalog, state, dep, None, true, plan, visiting)?,
+            }
+        }
+        let action = match state.mods.get(&cm.key) {
+            None => Action::Install,
+            Some(m) if m.version != v.version => Action::Update,
+            Some(m) if !m.enabled => Action::Enable,
+            Some(_) => Action::Nothing,
+        };
+        plan.steps.push(PlannedMod {
+            key: cm.key.clone(),
+            name: cm.entry.name.clone(),
+            version: v.version.clone(),
+            action,
+            dependency,
+            trust: cm.trust,
+            kind: cm.entry.kind,
+        });
+        Ok(())
+    }
+
+    // ----- applying -------------------------------------------------------------------------------
+
+    /// Carries out a plan: switches off `disable_first` (the user's answer to a conflict), then installs,
+    /// updates or switches on each step, all in one transaction.
+    pub fn apply(
+        &self,
+        t: Target,
+        catalog: &Catalog,
+        steps: &[PlannedMod],
+        disable_first: &[String],
+        progress: Progress,
+    ) -> Result<Report> {
+        let (roots, mut state) = self.prepare(t)?;
+        // Download and verify everything before touching the build.
+        let mut items: BTreeMap<String, (Item, ModVersion)> = BTreeMap::new();
+        for s in steps
+            .iter()
+            .filter(|s| matches!(s.action, Action::Install | Action::Update))
+        {
+            let cm = catalog
+                .get(&s.key)
+                .ok_or_else(|| Error::NotFound(s.key.clone()))?;
+            let v = cm
+                .entry
+                .version(&s.version)
+                .ok_or_else(|| Error::NotFound(format!("{} {}", s.key, s.version)))?
+                .clone();
+            let item = library::ensure(
+                self.http.as_ref(),
+                &self.dirs,
+                &s.key,
+                &s.version,
+                &v.asset,
+                progress,
+            )?;
+            items.insert(s.key.clone(), (item, v));
+        }
+
+        let mut report = Report::default();
+        let mut tx = Tx::begin(&self.dirs, &t.install.id, "apply")?;
+        for key in disable_first {
+            if let Some(mut m) = state.mods.get(key).cloned()
+                && m.enabled
+            {
+                report
+                    .changed_files
+                    .extend(toggle(&mut tx, &roots, &mut m, false)?);
+                state.mods.insert(key.clone(), m);
+                report.done.push(format!("off:{key}"));
+            }
+        }
+        for s in steps {
+            let cm = catalog
+                .get(&s.key)
+                .ok_or_else(|| Error::NotFound(s.key.clone()))?;
+            match s.action {
+                Action::Nothing => {}
+                Action::Enable => {
+                    let mut m = state
+                        .mods
+                        .get(&s.key)
+                        .cloned()
+                        .ok_or_else(|| Error::NotFound(s.key.clone()))?;
+                    check_enable_conflicts(&state, &m)?;
+                    report
+                        .changed_files
+                        .extend(toggle(&mut tx, &roots, &mut m, true)?);
+                    state.mods.insert(s.key.clone(), m);
+                    report.done.push(format!("on:{}", s.key));
+                }
+                Action::Install | Action::Update => {
+                    let (item, v) = items.get(&s.key).expect("downloaded above");
+                    let old = state.mods.get(&s.key).cloned();
+                    let mut keep = HashSet::new();
+                    if let Some(old) = &old {
+                        keep.extend(old.keep_on_update.iter().map(lower));
+                        for k in &v.keep_on_update {
+                            if let Ok(tp) = TokenPath::parse(k) {
+                                keep.insert(lower(&tp));
+                            }
+                        }
+                        report.changed_files.extend(remove_files(
+                            &mut tx, &self.dirs, &mut state, &roots, old, &keep,
+                        )?);
+                        state.mods.remove(&s.key);
+                    }
+                    let enabled = old.as_ref().is_none_or(|o| o.enabled);
+                    let m = deploy(
+                        &mut tx,
+                        &self.dirs,
+                        &mut state,
+                        &roots,
+                        t.build,
+                        cm,
+                        v,
+                        item,
+                        enabled,
+                        &keep,
+                        &mut report,
+                    )?;
+                    report
+                        .how_to_use
+                        .insert(s.key.clone(), m.how_to_use.clone());
+                    state.mods.insert(s.key.clone(), m);
+                    report.done.push(format!(
+                        "{}:{}",
+                        if old.is_some() { "update" } else { "install" },
+                        s.key
+                    ));
+                }
+            }
+        }
+        tx.commit(&state)?;
+        // Keep the two newest library versions of what changed.
+        for s in steps.iter().filter(|s| s.action == Action::Update) {
+            let _ = library::prune(&self.dirs, &s.key, &[&s.version], 2);
+        }
+        Ok(report)
+    }
+
+    /// Installs a mod with its helpers, answering conflicts by switching the other mods off.
+    pub fn install(
+        &self,
+        t: Target,
+        catalog: &Catalog,
+        key: &str,
+        version: Option<&str>,
+        progress: Progress,
+    ) -> Result<Report> {
+        let plan = self.plan_install(t, catalog, key, version)?;
+        if let Some(why) = plan.blocked {
+            return Err(Error::Invalid(why));
+        }
+        if let Some(c) = plan.conflicts.first() {
+            return Err(Error::Conflict(format!(
+                "{} and {} use the same file ({})",
+                c.new_name, c.other_name, c.path
+            )));
+        }
+        self.apply(t, catalog, &plan.steps, &[], progress)
+    }
+
+    /// Switches a mod on or off. Switching off a helper that others need switches those off too when
+    /// `cascade` is set; otherwise it fails with a conflict naming them.
+    pub fn set_enabled(
+        &self,
+        t: Target,
+        key: &str,
+        enabled: bool,
+        cascade: bool,
+        disable_first: &[String],
+    ) -> Result<Report> {
+        let (roots, mut state) = self.prepare(t)?;
+        let mut report = Report::default();
+        let mut tx = Tx::begin(
+            &self.dirs,
+            &t.install.id,
+            if enabled { "enable" } else { "disable" },
+        )?;
+        for k in disable_first {
+            if let Some(mut m) = state.mods.get(k).cloned().filter(|m| m.enabled) {
+                report
+                    .changed_files
+                    .extend(toggle(&mut tx, &roots, &mut m, false)?);
+                state.mods.insert(k.clone(), m);
+            }
+        }
+        let mut m = state
+            .mods
+            .get(key)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(key.into()))?;
+        if enabled {
+            // Helpers it needs come on too.
+            for r in m.requires.clone() {
+                if let Some(mut dep) = state.mods.get(&r).cloned().filter(|d| !d.enabled) {
+                    check_enable_conflicts(&state, &dep)?;
+                    report
+                        .changed_files
+                        .extend(toggle(&mut tx, &roots, &mut dep, true)?);
+                    state.mods.insert(r.clone(), dep);
+                }
+            }
+            check_enable_conflicts(&state, &m)?;
+        } else {
+            let dependents: Vec<String> = state
+                .dependents(key)
+                .iter()
+                .filter(|d| d.enabled)
+                .map(|d| d.key.clone())
+                .collect();
+            if !dependents.is_empty() && !cascade {
+                let names: Vec<String> = dependents
+                    .iter()
+                    .filter_map(|k| state.mods.get(k).map(|m| m.name.clone()))
+                    .collect();
+                return Err(Error::Conflict(format!("needed by: {}", names.join(", "))));
+            }
+            for d in dependents {
+                let mut dm = state.mods[&d].clone();
+                report
+                    .changed_files
+                    .extend(toggle(&mut tx, &roots, &mut dm, false)?);
+                state.mods.insert(d, dm);
+            }
+        }
+        report
+            .changed_files
+            .extend(toggle(&mut tx, &roots, &mut m, enabled)?);
+        state.mods.insert(key.into(), m);
+        tx.commit(&state)?;
+        report
+            .done
+            .push(format!("{}:{key}", if enabled { "on" } else { "off" }));
+        Ok(report)
+    }
+
+    /// Updates to `version` (default: newest). The same call with an older version is "restore previous".
+    pub fn update(
+        &self,
+        t: Target,
+        catalog: &Catalog,
+        key: &str,
+        version: Option<&str>,
+        progress: Progress,
+    ) -> Result<Report> {
+        let plan = self.plan_install(t, catalog, key, version)?;
+        if let Some(why) = plan.blocked {
+            return Err(Error::Invalid(why));
+        }
+        self.apply(t, catalog, &plan.steps, &[], progress)
+    }
+
+    /// The version to go back to: the newest one older than the installed one.
+    pub fn previous_version(
+        &self,
+        t: Target,
+        catalog: &Catalog,
+        key: &str,
+    ) -> Result<Option<String>> {
+        let state = self.state(t)?;
+        let Some(m) = state.mods.get(key) else {
+            return Ok(None);
+        };
+        let Some(cm) = catalog.get(key) else {
+            return Ok(None);
+        };
+        Ok(cm
+            .entry
+            .versions
+            .iter()
+            .filter(|v| compare_versions(&v.version, &m.version) == std::cmp::Ordering::Less)
+            .filter(|v| v.available || library::get(&self.dirs, key, &v.version).is_some())
+            .max_by(|a, b| compare_versions(&a.version, &b.version))
+            .map(|v| v.version.clone()))
+    }
+
+    /// Removes a mod: only files that still match what AVIary put there; changed files go to backups.
+    /// Files that were in the way are put back. Fails if other mods need it, unless `cascade`.
+    pub fn uninstall(&self, t: Target, key: &str, cascade: bool) -> Result<Report> {
+        let (roots, mut state) = self.prepare(t)?;
+        let m = state
+            .mods
+            .get(key)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(key.into()))?;
+        let dependents: Vec<String> = state
+            .dependents(key)
+            .iter()
+            .map(|d| d.key.clone())
+            .collect();
+        if !dependents.is_empty() && !cascade {
+            let names: Vec<String> = dependents
+                .iter()
+                .filter_map(|k| state.mods.get(k).map(|m| m.name.clone()))
+                .collect();
+            return Err(Error::Conflict(format!("needed by: {}", names.join(", "))));
+        }
+        let mut report = Report::default();
+        let mut tx = Tx::begin(&self.dirs, &t.install.id, "uninstall")?;
+        for k in dependents.iter().chain(std::iter::once(&key.to_string())) {
+            let mm = if k == key {
+                m.clone()
+            } else {
+                state.mods[k].clone()
+            };
+            report.changed_files.extend(remove_files(
+                &mut tx,
+                &self.dirs,
+                &mut state,
+                &roots,
+                &mm,
+                &HashSet::new(),
+            )?);
+            restore_backups(&mut tx, &self.dirs, &mut state, &roots, k)?;
+            state.mods.remove(k);
+            report.done.push(format!("uninstall:{k}"));
+        }
+        remove_empty_dirs(&mut tx, &mut state, &roots)?;
+        if let Some(sm) = state.safe_mode.as_mut() {
+            sm.ours.retain(|k| state.mods.contains_key(k));
+        }
+        tx.commit(&state)?;
+        Ok(report)
+    }
+
+    // ----- manually placed files -------------------------------------------------------------------
+
+    /// Mod files in the build that AVIary did not put there: `.dll`/`.asi` in the mods folder and known
+    /// loader names beside the exe. Nothing else is ever shown or touched.
+    pub fn foreign(&self, t: Target) -> Result<Vec<ForeignFile>> {
+        let state = self.state(t)?;
+        let roots = t.roots();
+        let ours: HashSet<String> = state
+            .mods
+            .values()
+            .flat_map(|m| m.files.iter().map(|f| lower(&f.path)))
+            .collect();
+        let mut out = vec![];
+        let mut consider = |tp: TokenPath, path: &Path| {
+            let name = tp.file_name().to_string();
+            let (base, enabled) = match name.strip_suffix(".off") {
+                Some(b) => (
+                    TokenPath {
+                        root: tp.root,
+                        rel: tp.rel.trim_end_matches(".off").to_string(),
+                    },
+                    b.is_empty(),
+                ),
+                None => (tp.clone(), true),
+            };
+            let enabled = enabled && !name.ends_with(".off");
+            if ours.contains(&lower(&base)) {
+                return;
+            }
+            let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+            out.push(ForeignFile {
+                path: base.to_string(),
+                name: base.file_name().to_string(),
+                enabled,
+                size,
+            });
+        };
+        let loadable = |n: &str| {
+            let n = n.to_lowercase();
+            let n = n.trim_end_matches(".off");
+            n.ends_with(".dll") || n.ends_with(".asi")
+        };
+        if roots.mods.is_dir() {
+            for e in walkdir::WalkDir::new(&roots.mods)
+                .max_depth(2)
+                .into_iter()
+                .filter_map(|e| e.ok())
+            {
+                if e.file_type().is_file()
+                    && loadable(&e.file_name().to_string_lossy())
+                    && let Some(tp) = to_token(&roots, e.path())
+                {
+                    consider(tp, e.path());
+                }
+            }
+        }
+        if t.build.exe_files
+            && let Ok(rd) = std::fs::read_dir(&roots.exe)
+        {
+            for e in rd.flatten() {
+                let n = e.file_name().to_string_lossy().to_lowercase();
+                let bare = n.trim_end_matches(".off");
+                if PROXY_NAMES.contains(&bare) && e.path().is_file() {
+                    consider(
+                        TokenPath {
+                            root: RootToken::Exe,
+                            rel: e.file_name().to_string_lossy().to_string(),
+                        },
+                        &e.path(),
+                    );
+                }
+            }
+        }
+        out.sort_by(|a, b| a.path.cmp(&b.path));
+        out.dedup_by(|a, b| a.path.eq_ignore_ascii_case(&b.path));
+        Ok(out)
+    }
+
+    /// Switches a manually placed file on or off by renaming it to/from `.off`.
+    pub fn set_foreign_enabled(&self, t: Target, path: &str, enabled: bool) -> Result<()> {
+        let (roots, mut state) = self.prepare(t)?;
+        let tp = TokenPath::parse(path)?;
+        if state.owner_of(&tp).is_some() {
+            return Err(Error::Invalid(format!(
+                "{path} belongs to an installed mod"
+            )));
+        }
+        let name = tp.file_name().to_lowercase();
+        let allowed = (tp.root == RootToken::Mods
+            && (name.ends_with(".dll") || name.ends_with(".asi")))
+            || (tp.root == RootToken::Exe
+                && t.build.exe_files
+                && PROXY_NAMES.contains(&name.as_str()));
+        if !allowed {
+            return Err(Error::Invalid(format!(
+                "{path} is not a mod file AVIary may touch"
+            )));
+        }
+        let on = tp.resolve(&roots);
+        let off = off_path(&on);
+        let mut tx = Tx::begin(&self.dirs, &t.install.id, "foreign")?;
+        if enabled && off.exists() && !on.exists() {
+            tx.mv(&off, &on)?;
+            state.foreign_disabled.retain(|p| lower(p) != lower(&tp));
+        } else if !enabled && on.exists() && !off.exists() {
+            tx.mv(&on, &off)?;
+            if !state
+                .foreign_disabled
+                .iter()
+                .any(|p| lower(p) == lower(&tp))
+            {
+                state.foreign_disabled.push(tp);
+            }
+        }
+        tx.commit(&state)
+    }
+
+    // ----- safe mode --------------------------------------------------------------------------------
+
+    /// "Play without mods": switches every mod off (ours and manually placed) and remembers which.
+    pub fn safe_mode_on(&self, t: Target) -> Result<SafeMode> {
+        let foreign = self.foreign(t)?;
+        let (roots, mut state) = self.prepare(t)?;
+        if let Some(sm) = &state.safe_mode {
+            return Ok(sm.clone());
+        }
+        let mut sm = SafeMode {
+            since: now(),
+            ..Default::default()
+        };
+        let mut tx = Tx::begin(&self.dirs, &t.install.id, "safe_mode_on")?;
+        let keys: Vec<String> = state
+            .mods
+            .values()
+            .filter(|m| m.enabled)
+            .map(|m| m.key.clone())
+            .collect();
+        for k in keys {
+            let mut m = state.mods[&k].clone();
+            toggle(&mut tx, &roots, &mut m, false)?;
+            state.mods.insert(k.clone(), m);
+            sm.ours.push(k);
+        }
+        for f in foreign.iter().filter(|f| f.enabled) {
+            let tp = TokenPath::parse(&f.path)?;
+            let on = tp.resolve(&roots);
+            let off = off_path(&on);
+            if on.exists() && !off.exists() {
+                tx.mv(&on, &off)?;
+                sm.foreign.push(tp);
+            }
+        }
+        state.safe_mode = Some(sm.clone());
+        tx.commit(&state)?;
+        Ok(sm)
+    }
+
+    /// Switches back on what safe mode switched off.
+    pub fn safe_mode_off(&self, t: Target) -> Result<()> {
+        let (roots, mut state) = self.prepare(t)?;
+        let Some(sm) = state.safe_mode.clone() else {
+            return Ok(());
+        };
+        let mut tx = Tx::begin(&self.dirs, &t.install.id, "safe_mode_off")?;
+        for k in &sm.ours {
+            if let Some(mut m) = state.mods.get(k).cloned().filter(|m| !m.enabled) {
+                toggle(&mut tx, &roots, &mut m, true)?;
+                state.mods.insert(k.clone(), m);
+            }
+        }
+        for tp in &sm.foreign {
+            let on = tp.resolve(&roots);
+            let off = off_path(&on);
+            if off.exists() && !on.exists() {
+                tx.mv(&off, &on)?;
+            }
+        }
+        state.safe_mode = None;
+        tx.commit(&state)
+    }
+
+    // ----- repair ----------------------------------------------------------------------------------
+
+    /// Finishes or undoes an interrupted change, then compares the state with the disk.
+    pub fn repair(&self, t: Target) -> Result<RepairReport> {
+        let recovery = tx::recover(&self.dirs, &t.install.id)?;
+        let state = self.state(t)?;
+        let roots = t.roots();
+        let roots_missing = !t.install.exe.is_file();
+        let mut problems = vec![];
+        if !roots_missing {
+            for m in state.mods.values() {
+                for f in &m.files {
+                    let on = f.path.resolve(&roots);
+                    let p = if m.enabled { on } else { off_path(&on) };
+                    let kind = if !p.exists() {
+                        Some(ProblemKind::Missing)
+                    } else if m.keep_on_update.iter().any(|k| lower(k) == lower(&f.path)) {
+                        None
+                    } else if sha256_file(&p).ok().as_deref() != Some(f.sha256.as_str()) {
+                        Some(ProblemKind::Changed)
+                    } else {
+                        None
+                    };
+                    if let Some(kind) = kind {
+                        problems.push(Problem {
+                            key: m.key.clone(),
+                            name: m.name.clone(),
+                            path: f.path.to_string(),
+                            kind,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(RepairReport {
+            recovery,
+            problems,
+            roots_missing,
+        })
+    }
+
+    /// Puts back missing files of a mod from the library (downloading again if needed).
+    pub fn fix(
+        &self,
+        t: Target,
+        catalog: &Catalog,
+        key: &str,
+        progress: Progress,
+    ) -> Result<Report> {
+        let (roots, mut state) = self.prepare(t)?;
+        let m = state
+            .mods
+            .get(key)
+            .cloned()
+            .ok_or_else(|| Error::NotFound(key.into()))?;
+        let item = match library::get(&self.dirs, key, &m.version) {
+            Some(i) => i,
+            None => {
+                let cm = catalog
+                    .get(key)
+                    .ok_or_else(|| Error::NotFound(key.into()))?;
+                let v = cm
+                    .entry
+                    .version(&m.version)
+                    .ok_or_else(|| Error::NotFound(format!("{key} {}", m.version)))?;
+                library::ensure(
+                    self.http.as_ref(),
+                    &self.dirs,
+                    key,
+                    &m.version,
+                    &v.asset,
+                    progress,
+                )?
+            }
+        };
+        let mut report = Report::default();
+        let mut tx = Tx::begin(&self.dirs, &t.install.id, "fix")?;
+        let mut updated = m.clone();
+        for f in updated.files.iter_mut() {
+            let on = f.path.resolve(&roots);
+            let p = if m.enabled { on } else { off_path(&on) };
+            if !p.exists() && !f.from.is_empty() {
+                let src = item.file(&f.from);
+                if let Some(parent) = p.parent() {
+                    for d in tx.mkdirs(parent)? {
+                        if let Some(tp) = to_token(&roots, &d) {
+                            state.created_dirs.push(tp);
+                        }
+                    }
+                }
+                tx.copy(&src, &p)?;
+                f.sha256 = item
+                    .meta
+                    .file_hashes
+                    .get(&f.from)
+                    .cloned()
+                    .unwrap_or_default();
+                report.done.push(format!("restored:{}", f.path));
+            }
+        }
+        state.mods.insert(key.into(), updated);
+        tx.commit(&state)?;
+        Ok(report)
+    }
+
+    /// Where the "Play" button should point: the build's own launcher when known.
+    pub fn play_target(&self, t: Target) -> Option<PathBuf> {
+        let play = t.build.play.as_ref()?;
+        let roots = t.roots();
+        let p = crate::paths::expand_build_template(&play.path, &roots.exe, &roots.root);
+        p.is_file().then_some(p)
+    }
+}
+
+/// The targets a version will claim, known before download: claimed files and literal `to` paths.
+fn claimed_targets(cm: &CatalogMod, version: &str, state: &InstallState) -> Vec<String> {
+    let mut out: Vec<String> = cm
+        .entry
+        .claims
+        .files
+        .iter()
+        .filter_map(|c| TokenPath::parse(c).ok())
+        .map(|t| lower(&t))
+        .collect();
+    if let Some(v) = cm.entry.version(version) {
+        for r in &v.install {
+            if let Ok(tp) = TokenPath::parse(&r.to)
+                && !tp.is_dir()
+            {
+                out.push(lower(&tp));
+            }
+        }
+    }
+    // A mod already installed also claims what it has on disk.
+    if let Some(m) = state.mods.get(&cm.key) {
+        out.extend(m.claims.iter().map(lower));
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn check_enable_conflicts(state: &InstallState, m: &InstalledMod) -> Result<()> {
+    let mine: HashSet<String> = m
+        .claims
+        .iter()
+        .map(lower)
+        .chain(m.files.iter().map(|f| lower(&f.path)))
+        .collect();
+    for other in state.mods.values().filter(|o| o.enabled && o.key != m.key) {
+        let clash = other
+            .claims
+            .iter()
+            .map(lower)
+            .chain(other.files.iter().map(|f| lower(&f.path)))
+            .find(|p| mine.contains(p));
+        if let Some(p) = clash {
+            return Err(Error::Conflict(format!(
+                "{} and {} use the same file ({p})",
+                m.name, other.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Renames a mod's files to/from `.off`, checking each file's hash. Returns files left alone.
+fn toggle(tx: &mut Tx, roots: &Roots, m: &mut InstalledMod, enable: bool) -> Result<Vec<String>> {
+    let mut skipped = vec![];
+    if m.enabled == enable {
+        return Ok(skipped);
+    }
+    for f in &m.files {
+        let on = f.path.resolve(roots);
+        let off = off_path(&on);
+        let (from, to) = if enable { (&off, &on) } else { (&on, &off) };
+        if !from.exists() {
+            if !to.exists() {
+                skipped.push(f.path.to_string());
+            }
+            continue;
+        }
+        let keep = m.keep_on_update.iter().any(|k| lower(k) == lower(&f.path));
+        if !keep && sha256_file(from)? != f.sha256 {
+            skipped.push(f.path.to_string());
+            continue;
+        }
+        if to.exists() {
+            skipped.push(f.path.to_string());
+            continue;
+        }
+        tx.mv(from, to)?;
+    }
+    m.enabled = enable;
+    Ok(skipped)
+}
+
+/// Removes a mod's files (into the trash), except `keep`. Files whose hash changed go to backups.
+fn remove_files(
+    tx: &mut Tx,
+    dirs: &DataDirs,
+    state: &mut InstallState,
+    roots: &Roots,
+    m: &InstalledMod,
+    keep: &HashSet<String>,
+) -> Result<Vec<String>> {
+    let mut changed = vec![];
+    for f in &m.files {
+        if keep.contains(&lower(&f.path)) {
+            continue;
+        }
+        let on = f.path.resolve(roots);
+        // Where this mod's file should be first, then the other name (a changed file that could not be
+        // renamed) unless another mod holds that name.
+        let held_by_other = |at_on: bool| {
+            state.mods.values().any(|o| {
+                o.key != m.key
+                    && o.enabled == at_on
+                    && o.files.iter().any(|g| lower(&g.path) == lower(&f.path))
+            })
+        };
+        let candidates = if m.enabled {
+            [(on.clone(), true), (off_path(&on), false)]
+        } else {
+            [(off_path(&on), false), (on.clone(), true)]
+        };
+        let Some(p) = candidates
+            .into_iter()
+            .find(|(p, at_on)| p.exists() && !held_by_other(*at_on))
+            .map(|(p, _)| p)
+        else {
+            continue;
+        };
+        let rel = format!(
+            "{}{}",
+            if f.path.root == RootToken::Exe {
+                "exe/"
+            } else {
+                "mods/"
+            },
+            f.path.rel
+        );
+        if sha256_file(&p)? == f.sha256 {
+            tx.trash(&p, &rel)?;
+        } else {
+            let stored = format!("changed/{}/{}", tx.id(), rel);
+            let dest = dirs
+                .backups()
+                .join(&state.install_id)
+                .join(stored.replace('/', std::path::MAIN_SEPARATOR_STR));
+            tx.mv(&p, &dest)?;
+            changed.push(f.path.to_string());
+        }
+    }
+    Ok(changed)
+}
+
+/// Puts back the files a mod's install moved aside.
+fn restore_backups(
+    tx: &mut Tx,
+    dirs: &DataDirs,
+    state: &mut InstallState,
+    roots: &Roots,
+    key: &str,
+) -> Result<()> {
+    let mine: Vec<BackupRecord> = state
+        .backups
+        .iter()
+        .filter(|b| b.for_mod == key)
+        .cloned()
+        .collect();
+    for b in mine {
+        let src = dirs
+            .backups()
+            .join(&state.install_id)
+            .join(b.stored.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let dst = b.original.resolve(roots);
+        if src.exists() && !dst.exists() {
+            if let Some(parent) = dst.parent() {
+                tx.mkdirs(parent)?;
+            }
+            tx.mv(&src, &dst)?;
+            state.backups.retain(|x| x != &b);
+        }
+    }
+    Ok(())
+}
+
+/// Removes folders AVIary created that are now empty, deepest first.
+fn remove_empty_dirs(tx: &mut Tx, state: &mut InstallState, roots: &Roots) -> Result<()> {
+    let mut dirs = state.created_dirs.clone();
+    dirs.sort_by_key(|d| {
+        std::cmp::Reverse((
+            d.root == RootToken::Mods,
+            d.rel.matches('/').count(),
+            d.rel.len(),
+        ))
+    });
+    // Folders under {mods} before {mods} itself, and {mods} before folders under {exe} that contain it.
+    dirs.sort_by_key(|d| std::cmp::Reverse(d.resolve(roots).components().count()));
+    for d in dirs {
+        let p = d.resolve(roots);
+        if !p.exists() || tx.rmdir_if_empty(&p)? {
+            state.created_dirs.retain(|x| x != &d);
+        }
+    }
+    Ok(())
+}
+
+/// Copies one version's files into the build and returns its state record.
+#[allow(clippy::too_many_arguments)]
+fn deploy(
+    tx: &mut Tx,
+    dirs: &DataDirs,
+    state: &mut InstallState,
+    roots: &Roots,
+    build: &BuildDef,
+    cm: &CatalogMod,
+    v: &ModVersion,
+    item: &Item,
+    enabled: bool,
+    keep: &HashSet<String>,
+    report: &mut Report,
+) -> Result<InstalledMod> {
+    let (rules_used, mut claims): (Vec<_>, Vec<TokenPath>) = if v.install.is_empty() {
+        let g = guess(&item.meta.entries);
+        if g.uncertain {
+            return Err(Error::Invalid(format!(
+                "could not work out where the files of {} go",
+                cm.entry.name
+            )));
+        }
+        (
+            g.rules,
+            g.claims
+                .iter()
+                .filter_map(|c| TokenPath::parse(c).ok())
+                .collect(),
+        )
+    } else {
+        (v.install.clone(), vec![])
+    };
+    claims.extend(
+        cm.entry
+            .claims
+            .files
+            .iter()
+            .filter_map(|c| TokenPath::parse(c).ok()),
+    );
+    let placements: Vec<Placement> = rules::plan(&rules_used, &item.meta.entries)?;
+    if !build.exe_files && placements.iter().any(|p| p.to.root == RootToken::Exe) {
+        return Err(Error::Invalid(format!(
+            "{} needs files beside the game, which is not possible with {}",
+            cm.entry.name, build.name
+        )));
+    }
+    let mut files = vec![];
+    for p in &placements {
+        // Another installed mod may own this path while it is switched off (its file is `.off`); then the
+        // name without `.off` is free. Two mods can never sit on the same name at the same time.
+        let other_owners: Vec<&InstalledMod> = state
+            .mods
+            .values()
+            .filter(|m| m.key != cm.key && m.files.iter().any(|f| lower(&f.path) == lower(&p.to)))
+            .collect();
+        if let Some(owner) = other_owners.iter().find(|o| o.enabled == enabled) {
+            return Err(Error::Conflict(format!(
+                "{} and {} use the same file ({})",
+                cm.entry.name, owner.name, p.to
+            )));
+        }
+        let owned_on = other_owners.iter().any(|o| o.enabled);
+        let owned_off = other_owners.iter().any(|o| !o.enabled);
+        let on = p.to.resolve(roots);
+        let dst = if enabled { on.clone() } else { off_path(&on) };
+        let hash = item
+            .meta
+            .file_hashes
+            .get(&p.from)
+            .cloned()
+            .unwrap_or_default();
+        let size = item
+            .meta
+            .entries
+            .iter()
+            .find(|e| e.path == p.from)
+            .map(|e| e.size)
+            .unwrap_or(0);
+
+        if keep.contains(&lower(&p.to)) && (on.exists() || off_path(&on).exists()) {
+            // A settings file kept from the previous version: leave it, record what is there.
+            let existing = if on.exists() {
+                on.clone()
+            } else {
+                off_path(&on)
+            };
+            files.push(FileRecord {
+                path: p.to.clone(),
+                from: p.from.clone(),
+                sha256: sha256_file(&existing)?,
+                size,
+            });
+            continue;
+        }
+        // Something already there that is not ours: set it aside, to be put back on uninstall.
+        for (existing, owned) in [(on.clone(), owned_on), (off_path(&on), owned_off)] {
+            if existing.exists() && !owned {
+                let actual_rel = if existing == on {
+                    p.to.clone()
+                } else {
+                    TokenPath {
+                        root: p.to.root,
+                        rel: format!("{}.off", p.to.rel),
+                    }
+                };
+                let stored = format!(
+                    "foreign/{}/{}{}",
+                    tx.id(),
+                    if p.to.root == RootToken::Exe {
+                        "exe/"
+                    } else {
+                        "mods/"
+                    },
+                    actual_rel.rel
+                );
+                let dest = dirs
+                    .backups()
+                    .join(&state.install_id)
+                    .join(stored.replace('/', std::path::MAIN_SEPARATOR_STR));
+                let sha = sha256_file(&existing)?;
+                tx.mv(&existing, &dest)?;
+                state.backups.push(BackupRecord {
+                    original: actual_rel.clone(),
+                    stored,
+                    sha256: sha,
+                    for_mod: cm.key.clone(),
+                });
+                state.foreign_disabled.retain(|x| lower(x) != lower(&p.to));
+                report.backed_up.push(actual_rel.to_string());
+            }
+        }
+        if let Some(parent) = dst.parent() {
+            for d in tx.mkdirs(parent)? {
+                if let Some(tp) = to_token(roots, &d) {
+                    state.created_dirs.push(tp);
+                }
+            }
+        }
+        tx.copy(&item.file(&p.from), &dst)?;
+        files.push(FileRecord {
+            path: p.to.clone(),
+            from: p.from.clone(),
+            sha256: hash,
+            size,
+        });
+    }
+    let requires = cm
+        .entry
+        .requires
+        .iter()
+        .map(|r| r.id.clone())
+        .collect::<Vec<_>>();
+    let requires = requires
+        .iter()
+        .map(|id| {
+            if cm.source_id == crate::catalog::OFFICIAL_ID {
+                id.clone()
+            } else {
+                format!("{}/{id}", cm.source_id)
+            }
+        })
+        .collect::<Vec<_>>();
+    let mut how = BTreeMap::new();
+    for lang in ["en", "nl"] {
+        let s = localized(&cm.entry.how_to_use, lang);
+        if !s.is_empty() {
+            how.insert(lang.to_string(), s.to_string());
+        }
+    }
+    claims.sort();
+    claims.dedup();
+    Ok(InstalledMod {
+        key: cm.key.clone(),
+        id: cm.entry.id.clone(),
+        name: cm.entry.name.clone(),
+        source: cm.source_id.clone(),
+        version: v.version.clone(),
+        enabled,
+        kind: cm.entry.kind,
+        files,
+        claims,
+        requires,
+        keep_on_update: v
+            .keep_on_update
+            .iter()
+            .filter_map(|k| TokenPath::parse(k).ok())
+            .collect(),
+        installed_at: now(),
+        how_to_use: how,
+    })
+}

@@ -1,0 +1,686 @@
+//! End-to-end engine tests on fake build folders. No network, no real game or build files.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use aviary_core::catalog::{Catalog, CatalogMod, Trust, default_builds};
+use aviary_core::config::{Install, Origin};
+use aviary_core::crypto::sha256_file;
+use aviary_core::engine::{Action, Engine, ProcessProbe, Target};
+use aviary_core::model::*;
+use aviary_core::net::{Net, file_url};
+use aviary_core::paths::DataDirs;
+
+struct FakeProbe(AtomicBool);
+impl ProcessProbe for FakeProbe {
+    fn running(&self, names: &[String]) -> Vec<String> {
+        if self.0.load(Ordering::Relaxed) {
+            vec![names[0].clone()]
+        } else {
+            vec![]
+        }
+    }
+}
+
+fn zip(path: &Path, files: &[(&str, &[u8])]) -> Asset {
+    let f = fs::File::create(path).unwrap();
+    let mut z = zip::ZipWriter::new(f);
+    for (n, d) in files {
+        z.start_file(*n, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        z.write_all(d).unwrap();
+    }
+    z.finish().unwrap();
+    Asset {
+        url: file_url(path),
+        sha256: sha256_file(path).unwrap(),
+        size: fs::metadata(path).unwrap().len(),
+    }
+}
+
+fn text(s: &str) -> Text {
+    BTreeMap::from([("en".to_string(), s.to_string())])
+}
+
+fn version(v: &str, asset: Asset, install: &[(&str, &str)], keep: &[&str]) -> ModVersion {
+    ModVersion {
+        version: v.into(),
+        released: "2026-12-12".into(),
+        asset,
+        builds: BTreeMap::new(),
+        install: install
+            .iter()
+            .map(|(f, t)| InstallRule {
+                from: (*f).into(),
+                to: (*t).into(),
+            })
+            .collect(),
+        keep_on_update: keep.iter().map(|s| s.to_string()).collect(),
+        reviewed: None,
+        changelog: None,
+        available: true,
+    }
+}
+
+fn entry(
+    id: &str,
+    kind: ModKind,
+    claims: &[&str],
+    requires: &[&str],
+    versions: Vec<ModVersion>,
+) -> CatalogMod {
+    CatalogMod {
+        key: id.into(),
+        source_id: "official".into(),
+        source_name: "AVIary".into(),
+        trust: Trust::Checked,
+        entry: ModEntry {
+            schema: 1,
+            id: id.into(),
+            name: id.to_uppercase(),
+            author: "test".into(),
+            homepage: format!("https://github.com/test/{id}"),
+            license: "MIT".into(),
+            kind,
+            category: vec![],
+            summary: text("test mod"),
+            description: Text::new(),
+            how_to_use: text("Press F4"),
+            images: vec![],
+            claims: Claims {
+                files: claims.iter().map(|s| s.to_string()).collect(),
+                hotkeys: vec![],
+            },
+            requires: requires
+                .iter()
+                .map(|r| Requirement {
+                    id: (*r).into(),
+                    min: None,
+                })
+                .collect(),
+            conflicts: vec![],
+            versions,
+            downloads: None,
+            repo_created: None,
+        },
+    }
+}
+
+/// Every file under `dir` with its hash: a byte-for-byte picture of a folder.
+fn snapshot(dir: &Path) -> BTreeMap<String, String> {
+    walkdir::WalkDir::new(dir)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .map(|e| {
+            let rel = e
+                .path()
+                .strip_prefix(dir)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let v = if e.file_type().is_file() {
+                sha256_file(e.path()).unwrap()
+            } else {
+                "<dir>".into()
+            };
+            (rel, v)
+        })
+        .collect()
+}
+
+struct World {
+    _tmp: tempfile::TempDir,
+    root: PathBuf,
+    engine: Engine,
+    catalog: Catalog,
+    install: Install,
+    probe: Arc<FakeProbe>,
+}
+
+impl World {
+    fn new(build_id: &str) -> World {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
+        // SAFETY of the test env: each test sets the same value; mods dirs that use {localappdata} stay in tmp.
+        let build_dir = root.join("Builds").join("MyBuild");
+        let exe_name = match build_id {
+            "larpcity" => "bin/larp.exe",
+            "vodka" => "vodka.exe",
+            "clancy" => "bin/clancy.exe",
+            _ => "darner.exe",
+        };
+        let exe = build_dir.join(exe_name);
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"fake exe").unwrap();
+        fs::write(
+            exe.parent().unwrap().join("vcruntime140.dll"),
+            b"build file",
+        )
+        .unwrap();
+        // A manually placed proxy dll that a mod will replace.
+        fs::write(
+            exe.parent().unwrap().join("xinput1_4.dll"),
+            b"someone else's loader",
+        )
+        .unwrap();
+
+        let z = root.join("zips");
+        fs::create_dir_all(&z).unwrap();
+        let k1 = zip(
+            &z.join("k1.zip"),
+            &[
+                ("bin/xinput1_4.dll", b"kerosene loader v1"),
+                ("mods/Kerosene/kerosene.asi", b"kerosene v1"),
+                ("mods/Kerosene/settings.json", b"{\"default\":1}"),
+                ("install.bat", b"echo never run"),
+            ],
+        );
+        let k2 = zip(
+            &z.join("k2.zip"),
+            &[
+                ("bin/xinput1_4.dll", b"kerosene loader v2"),
+                ("mods/Kerosene/kerosene.asi", b"kerosene v2"),
+                ("mods/Kerosene/settings.json", b"{\"default\":2}"),
+                ("mods/Kerosene/new-in-v2.dat", b"new"),
+            ],
+        );
+        let vise = zip(
+            &z.join("vise.zip"),
+            &[
+                ("xinput1_4.dll", b"vise loader"),
+                ("vise_core.dll", b"core"),
+                ("vise.ini", b"[vise]"),
+            ],
+        );
+        let interiors = zip(
+            &z.join("oai.zip"),
+            &[("plugins/open_interiors.dll", b"oai")],
+        );
+        let cam = zip(&z.join("cam.zip"), &[("camera.asi", b"cam")]);
+
+        let kero_rules: &[(&str, &str)] = &[
+            ("bin/xinput1_4.dll", "{exe}/xinput1_4.dll"),
+            ("mods/**", "{mods}/"),
+        ];
+        let catalog = Catalog {
+            builds: default_builds(),
+            mods: vec![
+                entry(
+                    "kerosene",
+                    ModKind::Mod,
+                    &["{exe}/xinput1_4.dll"],
+                    &[],
+                    vec![
+                        version("0.10.1", k1, kero_rules, &["{mods}/Kerosene/settings.json"]),
+                        version("0.10.2", k2, kero_rules, &["{mods}/Kerosene/settings.json"]),
+                    ],
+                ),
+                entry(
+                    "vise",
+                    ModKind::Framework,
+                    &["{exe}/xinput1_4.dll"],
+                    &[],
+                    vec![version(
+                        "1.3.0",
+                        vise,
+                        &[
+                            ("xinput1_4.dll", "{exe}/"),
+                            ("vise_core.dll", "{exe}/"),
+                            ("vise.ini", "{exe}/"),
+                        ],
+                        &[],
+                    )],
+                ),
+                entry(
+                    "open-all-interiors",
+                    ModKind::Mod,
+                    &[],
+                    &["vise"],
+                    vec![version(
+                        "1.0.0",
+                        interiors,
+                        &[("plugins/**", "{exe}/plugins/")],
+                        &[],
+                    )],
+                ),
+                entry(
+                    "camera",
+                    ModKind::Mod,
+                    &[],
+                    &[],
+                    vec![version("1.0.0", cam, &[("camera.asi", "{mods}/")], &[])],
+                ),
+            ],
+            problems: vec![],
+            offline: false,
+            generated: None,
+        };
+        let probe = Arc::new(FakeProbe(AtomicBool::new(false)));
+        let engine = Engine::new(
+            DataDirs::new(root.join("aviary-home")),
+            Arc::new(Net::new().unwrap()),
+            probe.clone(),
+        );
+        let install = Install {
+            id: Install::id_for(&exe),
+            build_id: build_id.into(),
+            exe,
+            label: "MyBuild".into(),
+            origin: Origin::Manual,
+            // Builds whose mods folder lives in %LOCALAPPDATA% get a temp folder instead.
+            mods_dir: (build_id == "darner").then(|| root.join("lad-darner-mods")),
+            version: None,
+        };
+        World {
+            _tmp: tmp,
+            root,
+            engine,
+            catalog,
+            install,
+            probe,
+        }
+    }
+
+    fn build(&self) -> BuildDef {
+        self.catalog.build(&self.install.build_id).unwrap().clone()
+    }
+
+    fn builds_dir(&self) -> PathBuf {
+        self.root.join("Builds")
+    }
+}
+
+fn noop(_: u64, _: Option<u64>) {}
+
+#[test]
+fn full_cycle_leaves_folder_byte_for_byte() {
+    let w = World::new("larpcity");
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let before = snapshot(&w.builds_dir());
+    let exe_dir = w.install.exe_dir();
+
+    // Install 0.10.1: the foreign xinput1_4.dll is moved aside, install.bat is never placed.
+    let r = w
+        .engine
+        .install(t, &w.catalog, "kerosene", Some("0.10.1"), &noop)
+        .unwrap();
+    assert_eq!(r.backed_up, vec!["{exe}/xinput1_4.dll"]);
+    assert_eq!(
+        fs::read(exe_dir.join("xinput1_4.dll")).unwrap(),
+        b"kerosene loader v1"
+    );
+    assert!(exe_dir.join("mods/Kerosene/kerosene.asi").is_file());
+    assert!(!exe_dir.join("install.bat").exists());
+    assert_eq!(r.how_to_use["kerosene"]["en"], "Press F4");
+
+    // Off: every file renamed to .off.
+    w.engine
+        .set_enabled(t, "kerosene", false, false, &[])
+        .unwrap();
+    assert!(exe_dir.join("xinput1_4.dll.off").is_file());
+    assert!(exe_dir.join("mods/Kerosene/kerosene.asi.off").is_file());
+    assert!(!exe_dir.join("mods/Kerosene/kerosene.asi").exists());
+
+    // On again.
+    w.engine
+        .set_enabled(t, "kerosene", true, false, &[])
+        .unwrap();
+    assert!(exe_dir.join("mods/Kerosene/kerosene.asi").is_file());
+
+    // The user changes the settings file; update keeps it.
+    fs::write(
+        exe_dir.join("mods/Kerosene/settings.json"),
+        b"{\"mine\":true}",
+    )
+    .unwrap();
+    w.engine
+        .update(t, &w.catalog, "kerosene", None, &noop)
+        .unwrap();
+    assert_eq!(
+        fs::read(exe_dir.join("mods/Kerosene/kerosene.asi")).unwrap(),
+        b"kerosene v2"
+    );
+    assert_eq!(
+        fs::read(exe_dir.join("mods/Kerosene/settings.json")).unwrap(),
+        b"{\"mine\":true}"
+    );
+    assert!(exe_dir.join("mods/Kerosene/new-in-v2.dat").is_file());
+
+    // Restore previous version.
+    let prev = w
+        .engine
+        .previous_version(t, &w.catalog, "kerosene")
+        .unwrap()
+        .unwrap();
+    assert_eq!(prev, "0.10.1");
+    w.engine
+        .update(t, &w.catalog, "kerosene", Some(&prev), &noop)
+        .unwrap();
+    assert_eq!(
+        fs::read(exe_dir.join("mods/Kerosene/kerosene.asi")).unwrap(),
+        b"kerosene v1"
+    );
+    assert!(!exe_dir.join("mods/Kerosene/new-in-v2.dat").exists());
+
+    // Put the settings back as shipped so the final folder can match byte for byte.
+    fs::write(
+        exe_dir.join("mods/Kerosene/settings.json"),
+        b"{\"default\":1}",
+    )
+    .unwrap();
+
+    // Uninstall: everything gone, the foreign dll is back.
+    w.engine.uninstall(t, "kerosene", false).unwrap();
+    assert_eq!(snapshot(&w.builds_dir()), before);
+    assert!(w.engine.state(t).unwrap().mods.is_empty());
+}
+
+#[test]
+fn changed_files_are_never_deleted() {
+    let w = World::new("larpcity");
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let exe_dir = w.install.exe_dir();
+    w.engine
+        .install(t, &w.catalog, "camera", None, &noop)
+        .unwrap();
+    fs::write(exe_dir.join("mods/camera.asi"), b"user edited").unwrap();
+
+    // Switching off leaves the changed file alone and says so.
+    let r = w
+        .engine
+        .set_enabled(t, "camera", false, false, &[])
+        .unwrap();
+    assert_eq!(r.changed_files, vec!["{mods}/camera.asi"]);
+    assert!(exe_dir.join("mods/camera.asi").is_file());
+
+    // Uninstall moves it to backups instead of deleting.
+    let r = w.engine.uninstall(t, "camera", false).unwrap();
+    assert_eq!(r.changed_files, vec!["{mods}/camera.asi"]);
+    assert!(!exe_dir.join("mods/camera.asi").exists());
+    let backups = snapshot(&w.engine.dirs.backups());
+    assert!(
+        backups
+            .values()
+            .any(|h| h == &aviary_core::crypto::sha256_bytes(b"user edited")),
+        "{backups:?}"
+    );
+}
+
+#[test]
+fn conflicts_are_blocked_and_resolvable() {
+    let w = World::new("larpcity");
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    w.engine
+        .install(t, &w.catalog, "kerosene", None, &noop)
+        .unwrap();
+
+    // VISE claims the same file: install refuses, plan names the conflict.
+    let err = w
+        .engine
+        .install(t, &w.catalog, "vise", None, &noop)
+        .unwrap_err();
+    assert_eq!(err.kind(), "conflict");
+    let plan = w.engine.plan_install(t, &w.catalog, "vise", None).unwrap();
+    assert_eq!(plan.conflicts.len(), 1);
+    assert_eq!(plan.conflicts[0].other_key, "kerosene");
+
+    // "Use VISE": Kerosene goes off, VISE goes in.
+    w.engine
+        .apply(t, &w.catalog, &plan.steps, &["kerosene".into()], &noop)
+        .unwrap();
+    let st = w.engine.state(t).unwrap();
+    assert!(!st.mods["kerosene"].enabled);
+    assert!(st.mods["vise"].enabled);
+    assert_eq!(
+        fs::read(w.install.exe_dir().join("xinput1_4.dll")).unwrap(),
+        b"vise loader"
+    );
+
+    // Switching Kerosene back on while VISE is on is refused.
+    assert_eq!(
+        w.engine
+            .set_enabled(t, "kerosene", true, false, &[])
+            .unwrap_err()
+            .kind(),
+        "conflict"
+    );
+}
+
+#[test]
+fn dependencies_come_along_and_cascade() {
+    let w = World::new("larpcity");
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let plan = w
+        .engine
+        .plan_install(t, &w.catalog, "open-all-interiors", None)
+        .unwrap();
+    let keys: Vec<(&str, Action)> = plan
+        .steps
+        .iter()
+        .map(|s| (s.key.as_str(), s.action))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("vise", Action::Install),
+            ("open-all-interiors", Action::Install)
+        ]
+    );
+    w.engine
+        .apply(t, &w.catalog, &plan.steps, &[], &noop)
+        .unwrap();
+    assert!(
+        w.install
+            .exe_dir()
+            .join("plugins/open_interiors.dll")
+            .is_file()
+    );
+
+    // Switching VISE off needs confirmation; with cascade both go off.
+    assert_eq!(
+        w.engine
+            .set_enabled(t, "vise", false, false, &[])
+            .unwrap_err()
+            .kind(),
+        "conflict"
+    );
+    w.engine.set_enabled(t, "vise", false, true, &[]).unwrap();
+    let st = w.engine.state(t).unwrap();
+    assert!(!st.mods["vise"].enabled && !st.mods["open-all-interiors"].enabled);
+
+    // Switching the mod on brings its helper back.
+    w.engine
+        .set_enabled(t, "open-all-interiors", true, false, &[])
+        .unwrap();
+    assert!(w.engine.state(t).unwrap().mods["vise"].enabled);
+
+    // Uninstalling the helper with cascade removes both and leaves no plugins folder.
+    w.engine.uninstall(t, "vise", true).unwrap();
+    assert!(!w.install.exe_dir().join("plugins").exists());
+    assert!(!w.install.exe_dir().join("vise.ini").exists());
+}
+
+#[test]
+fn game_running_blocks_changes() {
+    let w = World::new("vodka");
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    w.probe.0.store(true, Ordering::Relaxed);
+    assert_eq!(
+        w.engine
+            .install(t, &w.catalog, "camera", None, &noop)
+            .unwrap_err()
+            .kind(),
+        "game_running"
+    );
+    w.probe.0.store(false, Ordering::Relaxed);
+    w.engine
+        .install(t, &w.catalog, "camera", None, &noop)
+        .unwrap();
+}
+
+#[test]
+fn darner_refuses_files_beside_the_game() {
+    let w = World::new("darner");
+    let build = w.build();
+    assert!(!build.exe_files);
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let plan = w
+        .engine
+        .plan_install(t, &w.catalog, "kerosene", None)
+        .unwrap();
+    assert!(plan.blocked.is_some());
+    let err = w
+        .engine
+        .install(t, &w.catalog, "kerosene", None, &noop)
+        .unwrap_err();
+    assert_eq!(err.kind(), "invalid");
+}
+
+#[test]
+fn foreign_files_and_safe_mode() {
+    let w = World::new("larpcity");
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let exe_dir = w.install.exe_dir();
+    fs::create_dir_all(exe_dir.join("mods")).unwrap();
+    fs::write(exe_dir.join("mods/manual.asi"), b"hand placed").unwrap();
+    w.engine
+        .install(t, &w.catalog, "camera", None, &noop)
+        .unwrap();
+
+    let foreign = w.engine.foreign(t).unwrap();
+    let paths: Vec<&str> = foreign.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["{exe}/xinput1_4.dll", "{mods}/manual.asi"],
+        "build files like vcruntime140.dll are never listed"
+    );
+
+    w.engine
+        .set_foreign_enabled(t, "{mods}/manual.asi", false)
+        .unwrap();
+    assert!(exe_dir.join("mods/manual.asi.off").is_file());
+    assert!(
+        !w.engine
+            .foreign(t)
+            .unwrap()
+            .iter()
+            .find(|f| f.name == "manual.asi")
+            .unwrap()
+            .enabled
+    );
+    assert!(
+        w.engine
+            .set_foreign_enabled(t, "{exe}/vcruntime140.dll", false)
+            .is_err()
+    );
+    w.engine
+        .set_foreign_enabled(t, "{mods}/manual.asi", true)
+        .unwrap();
+
+    // Safe mode switches everything off and back on.
+    let sm = w.engine.safe_mode_on(t).unwrap();
+    assert_eq!(sm.ours, vec!["camera"]);
+    assert_eq!(sm.foreign.len(), 2);
+    assert!(exe_dir.join("mods/camera.asi.off").is_file());
+    assert!(exe_dir.join("xinput1_4.dll.off").is_file());
+    w.engine.safe_mode_off(t).unwrap();
+    assert!(exe_dir.join("mods/camera.asi").is_file());
+    assert!(exe_dir.join("mods/manual.asi").is_file());
+    assert!(exe_dir.join("xinput1_4.dll").is_file());
+}
+
+#[test]
+fn repair_finds_and_fixes_missing_files() {
+    let w = World::new("clancy");
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    w.engine
+        .install(t, &w.catalog, "kerosene", None, &noop)
+        .unwrap();
+    let asi = w.install.exe_dir().join("mods/Kerosene/kerosene.asi");
+    fs::remove_file(&asi).unwrap();
+    let r = w.engine.repair(t).unwrap();
+    assert_eq!(r.problems.len(), 1);
+    w.engine.fix(t, &w.catalog, "kerosene", &noop).unwrap();
+    assert!(asi.is_file());
+    assert!(w.engine.repair(t).unwrap().problems.is_empty());
+}
+
+#[test]
+fn bad_hash_is_refused_before_extracting() {
+    let mut w = World::new("larpcity");
+    let build = w.build();
+    w.catalog
+        .mods
+        .iter_mut()
+        .find(|m| m.key == "camera")
+        .unwrap()
+        .entry
+        .versions[0]
+        .asset
+        .sha256 = "0".repeat(64);
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let err = w
+        .engine
+        .install(t, &w.catalog, "camera", None, &noop)
+        .unwrap_err();
+    assert_eq!(err.kind(), "download_corrupt");
+    assert!(!w.install.exe_dir().join("mods").exists());
+}
+
+#[test]
+fn moved_build_folder_is_reported() {
+    let w = World::new("larpcity");
+    let build = w.build();
+    let mut gone = w.install.clone();
+    gone.exe = w.root.join("nowhere/bin/larp.exe");
+    let t = Target {
+        install: &gone,
+        build: &build,
+    };
+    assert_eq!(
+        w.engine
+            .install(t, &w.catalog, "camera", None, &noop)
+            .unwrap_err()
+            .kind(),
+        "folder_missing"
+    );
+    assert!(w.engine.repair(t).unwrap().roots_missing);
+}
