@@ -1,0 +1,17 @@
+[package]
+name = "registry-tools"
+description = "Validator, index builder and signer for the AVIary registry"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+aviary-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+
+[lints]
+workspace = true
