@@ -11,7 +11,6 @@ import { FlowProvider } from './flow/Flow'
 import { useFlow } from './flow/context'
 import { keys, useBoot, useInstalled } from './hooks/data'
 import { resolveLanguage, setLanguage } from './i18n'
-import { applyAccent } from './theme'
 import { Discover } from './screens/Discover'
 import { ModPage } from './screens/ModPage'
 import { MyMods } from './screens/MyMods'
@@ -20,8 +19,6 @@ import { Wizard } from './screens/Wizard'
 
 type Tab = 'discover' | 'mymods' | 'settings'
 type View = { name: Tab } | { name: 'mod'; key: string; from: 'discover' | 'mymods' } | { name: 'addgame' }
-
-applyAccent()
 
 export default function App() {
   const { t } = useTranslation()

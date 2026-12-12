@@ -1,7 +1,6 @@
 /*
  * AVIary design tokens (redesign 2026-12).
  * Dark first: a cool-tinted near-black base, layered surfaces, ONE vivid accent.
- * The accent is switchable (data-accent) while the house style is chosen.
  */
 :root {
   /* Base: blue-tinted graphite, never pure black */
@@ -18,11 +17,11 @@
   --text-2: #a3abbd;
   --text-3: #6f7891;
 
-  /* Accent (default: lime) */
-  --accent: #c6ff3d;
-  --accent-hover: #d4ff6b;
-  --accent-soft: rgb(198 255 61 / 0.12);
-  --accent-glow: rgb(198 255 61 / 0.28);
+  /* Accent: the house colour, cyan (chosen 2026-12-12) */
+  --accent: #2ee6d6;
+  --accent-hover: #5cf0e3;
+  --accent-soft: rgb(46 230 214 / 0.12);
+  --accent-glow: rgb(46 230 214 / 0.28);
   --on-accent: #0a0c11;
 
   --success: #3ddc97;
@@ -44,17 +43,6 @@
   --shadow-1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px rgb(0 0 0 / 0.35);
   --shadow-2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 24px 60px rgb(0 0 0 / 0.55);
   color-scheme: dark;
-}
-
-/* Accent candidates */
-:root[data-accent='cyan'] {
-  --accent: #2ee6d6; --accent-hover: #5cf0e3; --accent-soft: rgb(46 230 214 / 0.12); --accent-glow: rgb(46 230 214 / 0.28);
-}
-:root[data-accent='violet'] {
-  --accent: #a98bff; --accent-hover: #bea6ff; --accent-soft: rgb(169 139 255 / 0.14); --accent-glow: rgb(169 139 255 / 0.32);
-}
-:root[data-accent='coral'] {
-  --accent: #ff6a4d; --accent-hover: #ff8a72; --accent-soft: rgb(255 106 77 / 0.13); --accent-glow: rgb(255 106 77 / 0.3);
 }
 
 :root[data-theme='light'] {

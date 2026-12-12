@@ -9,7 +9,6 @@ import { Toggle } from '../components/Toggle'
 import { Dialog } from '../components/Dialog'
 import { keys } from '../hooks/data'
 import { setLanguage, resolveLanguage } from '../i18n'
-import { ACCENTS, ACCENT_SWATCH, applyAccent, currentAccent } from '../theme'
 
 function bytes(n: number, lang: string): string {
   const units = ['B', 'KB', 'MB', 'GB']
@@ -136,7 +135,6 @@ export function Settings({ boot, onAddGame }: { boot: Boot; onAddGame: () => voi
           </select>
         </label>
         </div>
-        <AccentPicker />
       </section>
 
       <Sources />
@@ -321,33 +319,3 @@ function Diagnostics() {
   )
 }
 
-function AccentPicker() {
-  const { t } = useTranslation()
-  const [accent, setAccent] = useState(currentAccent())
-  return (
-    <div style={{ marginTop: 16 }}>
-      <div className="two-col">
-        <label>
-          <span>{t('settings.accent')}</span>
-        </label>
-      </div>
-      <div className="swatches" role="radiogroup" aria-label={t('settings.accent')}>
-        {ACCENTS.map((a) => (
-          <button
-            key={a}
-            type="button"
-            role="radio"
-            aria-checked={accent === a}
-            aria-label={a}
-            className={accent === a ? 'swatch on' : 'swatch'}
-            style={{ background: ACCENT_SWATCH[a] }}
-            onClick={() => {
-              applyAccent(a)
-              setAccent(a)
-            }}
-          />
-        ))}
-      </div>
-    </div>
-  )
-}

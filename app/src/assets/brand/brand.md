@@ -1,44 +1,35 @@
-# AVIary brand
+# AVIary house style (2026-12-12)
 
-## Logo
+The owner asked for a full redesign: modern, gaming, no dated gradients. The old sunset logo
+(`logo.png`, `logo-1200.png`) is no longer used in the UI; the owner will draw a new logo on this
+style. Until then the UI uses a text wordmark (Space Grotesk, bold) and a small cyan mark.
 
-- `logo.png`: the wordmark "aVIary" with birds, supplied by the owner on 2026-12-12 (master, 2172×724). Use it as is; do not redraw or recolour it.
-- `logo-1200.png`: the same logo scaled to 1200 px wide, the copy the app bundles.
-- `icon-source.png`: the app icon, made from the logo's two small birds on the logo's night purple. All Tauri icon sizes in `app/src-tauri/icons/` are generated from it with `npx tauri icon src/assets/brand/icon-source.png`.
-- The product name is written **AVIary** in running text.
+## Colours
 
-**Decision note.** The logo's sunset gradient, heavy lettering and stand-out "VI" are close to the look of a well-known game's logo. That was pointed out on 2026-12-12; the owner chose to use the logo as it is and accepted the trade-dress risk. Do not add anything that pushes it closer (no Pricedown-like fonts in the UI, no game artwork, trailer stills or game names in the product).
+| Role | Hex | Use |
+| --- | --- | --- |
+| Accent (house colour) | `#2EE6D6` | primary buttons, Play, active states, focus, progress. Text on it: `#0A0C11` |
+| Accent hover | `#5CF0E3` | hover of accent buttons |
+| Background | `#0A0C11` | window, title bar, sidebar (blue-tinted near-black, never pure black) |
+| Content background | `#0F1219` | scrolling content area |
+| Surface 1 / 2 / 3 | `#141821` / `#1B2030` / `#252B3D` | cards, inputs, hover/raised |
+| Text / secondary / tertiary | `#EEF1F7` / `#A3ABBD` / `#6F7891` | |
+| Success / warning / danger | `#3DDC97` / `#FFB547` / `#FF5D6C` | "works", "untested", "not checked" |
 
-## Colours (from the logo)
-
-| Token | Hex | Use |
-|---|---|---|
-| `--brand-night` | `#360251` | dark theme background |
-| `--brand-magenta` | `#E804D7` | decoration and large text only (4.2:1 on night) |
-| `--brand-pink` | `#FC2FB1` | main accent, primary buttons |
-| `--brand-coral` | `#FD715F` | illustrations |
-| `--brand-orange` | `#FEA13A` | warnings |
-| `--brand-sun` | `#FDDD0F` | "works" badges, focus ring |
-| `--brand-ink` | `#2A0040` | text on pink, yellow and light surfaces |
-
-The sunset gradient (`--brand-sunset`) is for the logo, the loading bird and success illustrations, not for text or controls.
-
-## Contrast (WCAG AA, checked)
-
-| Pair | Ratio |
-|---|---|
-| text `#FFF4FB` on night | 15.3 |
-| muted `#D9C2E6` on night | 10.0 |
-| pink on night | 4.8 |
-| ink on pink button | 5.3 (white on pink is 3.4: **don't**) |
-| sun on night | 12.1 |
-| ink on light base `#FFF6E8` | 16.7 |
-| light-theme accent `#B0127F` on light base | 6.1 |
+Rules: one accent only; status colours only for status; glow (accent at ~28 %) only behind hero
+areas and the Play button, never as a rainbow gradient.
 
 ## Type
 
-Inter Variable, self-hosted through `@fontsource-variable/inter` (no CDN). Body text at least 14 px (15 px default).
+- Headings: Space Grotesk Variable (700, tight letter spacing).
+- Text: Inter Variable, 14.5 px body.
 
-## Illustrations (to do, M3)
+## Shape and motion
 
-Birds from the logo: loading = a bird gliding, empty "My mods" = one lonely bird, success = a bird with a check mark, conflict = two birds squabbling, error = a bird with its head in the sand. Error messages themselves stay plain and clear.
+Radius 10 / 14 / 20 px; 1 px borders at 7–13 % white; cards lift 3 px on hover; 150–200 ms
+ease-out transitions; everything respects "reduce motion".
+
+## For the logo
+
+Works best as a simple mark that reads at 16 px in the title bar, in cyan `#2EE6D6` on `#0A0C11`,
+plus a white version. The app icon should come from the same mark.
