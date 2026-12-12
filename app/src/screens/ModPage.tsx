@@ -7,6 +7,18 @@ import { TrustBadges } from './Discover'
 import { Toggle } from '../components/Toggle'
 import { ModArt } from '../components/Visuals'
 
+/** Release notes from GitHub are markdown; show them as clean text (never as HTML). */
+function plain(md: string): string {
+  return md
+    .replace(/\r\n/g, "\n")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__|`)/g, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
 function date(iso: string | undefined, lang: string): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -87,7 +99,7 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
         <div>
           {tr(e.description, lang) && (
             <section className="panel">
-              <p className="pre">{tr(e.description, lang)}</p>
+              <p className="pre">{plain(tr(e.description, lang))}</p>
             </section>
           )}
           {tr(e.how_to_use, lang) && (
@@ -121,7 +133,7 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
                 <History size={18} />
                 {t('mod.changelog')}
               </h2>
-              <p className="pre">{tr(v.changelog, lang)}</p>
+              <p className="pre">{plain(tr(v.changelog, lang))}</p>
             </section>
           )}
         </div>

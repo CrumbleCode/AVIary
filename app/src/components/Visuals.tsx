@@ -50,7 +50,7 @@ export function BrandMark({ size = 20 }: { size?: number }) {
 }
 
 /** Second glow colours for generated artwork; the first is always the accent. */
-const GLOWS = ['#5cb8ff', '#ff5d8f', '#ffb547', '#3ddc97', '#9b7bff', '#2ee6d6']
+const GLOWS = ['#5cb8ff', '#9b7bff', '#ffb547', '#3ddc97', '#2ee6d6']
 
 function hash(s: string): number {
   let h = 0
