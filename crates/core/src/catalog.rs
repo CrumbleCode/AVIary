@@ -20,8 +20,9 @@ use crate::validate::github_owner_repo;
 
 pub const OFFICIAL_ID: &str = "official";
 pub const OFFICIAL_INDEX_URLS: [&str; 2] = [
-    "https://raw.githubusercontent.com/CrumbleCode/AVIary-registry/main/dist/index.json",
-    "https://api.github.com/repos/CrumbleCode/AVIary-registry/contents/dist/index.json",
+    // CI publishes the signed list to its own branch, so no bot ever writes to the reviewed main branch.
+    "https://raw.githubusercontent.com/CrumbleCode/AVIary-registry/published/index.json",
+    "https://api.github.com/repos/CrumbleCode/AVIary-registry/contents/index.json?ref=published",
 ];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -181,8 +182,12 @@ fn load_index(
     Err(last)
 }
 
+/// `index.json` -> `index.json.sig`, keeping a query string (`?ref=...`) at the end.
 fn sig_url(url: &str) -> String {
-    format!("{url}.sig")
+    match url.split_once('?') {
+        Some((path, query)) => format!("{path}.sig?{query}"),
+        None => format!("{url}.sig"),
+    }
 }
 
 /// Loads every enabled source. Problems with one source never stop the others.
@@ -530,6 +535,15 @@ pub fn write_signed_index(index: &Index, secret_key: &str, out_dir: &Path) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sig_url_keeps_query() {
+        assert_eq!(sig_url("https://x/index.json"), "https://x/index.json.sig");
+        assert_eq!(
+            sig_url("https://x/index.json?ref=published"),
+            "https://x/index.json.sig?ref=published"
+        );
+    }
 
     #[test]
     fn parses_github_links() {

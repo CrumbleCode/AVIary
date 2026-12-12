@@ -558,7 +558,13 @@ fn draft(
     let json = serde_json::to_string_pretty(&entry).map_err(err)?;
     match out {
         Some(o) => {
-            fs::write(o, format!("{json}\n")).map_err(err)?;
+            // A folder (e.g. mods/) gets <id>.json inside it.
+            let o = if o.is_dir() {
+                o.join(format!("{}.json", entry.id))
+            } else {
+                o.to_path_buf()
+            };
+            fs::write(&o, format!("{json}\n")).map_err(err)?;
             eprintln!("wrote {}", o.display());
         }
         None => println!("{json}"),
