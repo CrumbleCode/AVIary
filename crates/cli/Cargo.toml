@@ -1,6 +1,6 @@
 [package]
 name = "aviary-cli"
-description = "Every AVIary engine function on the command line"
+description = "Every aVIary engine function on the command line"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

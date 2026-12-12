@@ -35,6 +35,6 @@
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
   },
-  "description": "AVIary desktop app",
+  "description": "aVIary desktop app",
   "license": "MIT"
 }

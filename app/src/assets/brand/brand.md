@@ -1,4 +1,4 @@
-# AVIary house style (2026-12-12)
+# aVIary house style (2026-12-12)
 
 The owner asked for a full redesign: modern, gaming, no dated gradients. The owner then drew the
 logo on this style.

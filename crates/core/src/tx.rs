@@ -1,6 +1,6 @@
 //! A journaled set of file changes in a build folder.
 //!
-//! Every step is written to the journal *before* it is carried out, and each step can be undone. If AVIary
+//! Every step is written to the journal *before* it is carried out, and each step can be undone. If aVIary
 //! is closed, crashes or loses power halfway, the next start finds the journal and either finishes the
 //! change (when it had reached the commit) or undoes every step (when it had not). Files are never deleted
 //! during a change: they are moved to `trash\<tx>` and only purged after the commit.
@@ -185,7 +185,7 @@ impl<'a> Tx<'a> {
             return Err(Error::Other(format!("{} already exists", to.display())));
         }
         if let Some(parent) = to.parent() {
-            // Folders made for backups and trash live in AVIary's data folder; record them anyway so a
+            // Folders made for backups and trash live in aVIary's data folder; record them anyway so a
             // rollback leaves nothing behind.
             self.mkdirs(parent)?;
         }

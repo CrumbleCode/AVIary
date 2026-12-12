@@ -20,7 +20,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// Opens AVIary's data folder (`AVIARY_HOME` or `%LOCALAPPDATA%\aviary`).
+    /// Opens aVIary's data folder (`AVIARY_HOME` or `%LOCALAPPDATA%\aviary`).
     pub fn open() -> Result<Self> {
         Self::open_at(data_home(), Arc::new(Net::new()?), Arc::new(SystemProbe))
     }
@@ -117,7 +117,7 @@ impl Session {
     }
 
     /// Imports the builds Americas Launcher set up. Returns the ids added; makes the launcher's preferred
-    /// build active. Takes the launcher's language when AVIary has none yet.
+    /// build active. Takes the launcher's language when aVIary has none yet.
     pub fn import_americas(&mut self) -> Result<Vec<String>> {
         let imp = crate::americas::detect()
             .ok_or_else(|| Error::NotFound("Americas Launcher settings".into()))?;
@@ -164,7 +164,7 @@ impl Session {
         detect::resolve_folder(folder, &self.builds_offline())
     }
 
-    /// Removes an install from AVIary (its mods stay in the game unless removed first).
+    /// Removes an install from aVIary (its mods stay in the game unless removed first).
     pub fn remove_install(&mut self, id: &str) -> Result<()> {
         self.config.installs.retain(|i| i.id != id);
         if self.config.active.as_deref() == Some(id) {

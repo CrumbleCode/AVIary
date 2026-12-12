@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { check, type Update } from '@tauri-apps/plugin-updater'
-import { relaunch } from '@tauri-apps/plugin-process'
 import { api, toUiError, type Boot, type SourceView, type UiError } from '../api'
 import wordmark from '../assets/brand/wordmark.png'
 import { ErrorBox } from '../components/ErrorBox'
 import { Toggle } from '../components/Toggle'
 import { Dialog } from '../components/Dialog'
 import { keys } from '../hooks/data'
+import { useAppUpdate } from '../update/context'
 import { setLanguage, resolveLanguage } from '../i18n'
 
 function bytes(n: number, lang: string): string {
@@ -149,12 +148,12 @@ export function Settings({ boot, onAddGame }: { boot: Boot; onAddGame: () => voi
 
       <section className="panel about">
         <h2>{t('settings.about')}</h2>
-        <img src={wordmark} alt="AVIary" className="about-logo" />
-        <p>AVIary {boot.version}</p>
+        <img src={wordmark} alt="aVIary" className="about-logo" />
+        <p>aVIary {boot.version}</p>
         <p>{t('settings.openSource')}</p>
         <p className="disclaimer">{t('settings.disclaimer')}</p>
-        <button type="button" className="btn-link" onClick={() => void api.openLink('https://github.com/CrumbleCode/AVIary')}>
-          github.com/CrumbleCode/AVIary ↗
+        <button type="button" className="btn-link" onClick={() => void api.openLink('https://github.com/CrumbleCode/aVIary')}>
+          github.com/CrumbleCode/aVIary ↗
         </button>
       </section>
     </div>
@@ -237,52 +236,28 @@ function Sources() {
 
 function Updates({ version }: { version: string }) {
   const { t } = useTranslation()
-  const [state, setState] = useState<'idle' | 'checking' | 'none' | 'installing'>('idle')
-  const [update, setUpdate] = useState<Update | null>(null)
-  const [error, setError] = useState<UiError | null>(null)
-  const checkNow = async () => {
-    setState('checking')
-    setError(null)
-    try {
-      const u = await check()
-      setUpdate(u)
-      setState(u ? 'idle' : 'none')
-    } catch (e) {
-      setError({ kind: 'network', detail: String(e) })
-      setState('idle')
-    }
-  }
-  const install = async () => {
-    if (!update) return
-    setState('installing')
-    try {
-      await update.downloadAndInstall()
-      await relaunch()
-    } catch (e) {
-      setError({ kind: 'download_corrupt', detail: String(e) })
-      setState('idle')
-    }
-  }
+  const u = useAppUpdate()
+  const working = u.phase === 'downloading' || u.phase === 'installing'
   return (
     <section className="panel">
       <h2>{t('settings.updates')}</h2>
-      <p className="muted">AVIary {version}</p>
-      {update ? (
+      <p className="muted">aVIary {version} · {t('appUpdate.auto')}</p>
+      {u.update ? (
         <div className="row">
-          <span>{t('settings.updateReady', { version: update.version })}</span>
-          <button type="button" className="btn-primary" onClick={() => void install()} disabled={state === 'installing'}>
-            {t('settings.installUpdate')}
+          <span>{t('settings.updateReady', { version: u.update.version })}</span>
+          <button type="button" className="btn-primary" onClick={() => void u.install()} disabled={working}>
+            {working ? t('appUpdate.downloading') : t('settings.installUpdate')}
           </button>
         </div>
       ) : (
         <div className="row">
-          <button type="button" className="btn-secondary" onClick={() => void checkNow()} disabled={state === 'checking'}>
-            {state === 'checking' ? t('common.loading') : t('settings.checkUpdates')}
+          <button type="button" className="btn-secondary" onClick={() => void u.checkNow()} disabled={u.phase === 'checking'}>
+            {u.phase === 'checking' ? t('common.loading') : t('settings.checkUpdates')}
           </button>
-          {state === 'none' && <span>✓ {t('settings.upToDate')}</span>}
+          {u.phase === 'none' && <span>✓ {t('settings.upToDate')}</span>}
         </div>
       )}
-      {error && <ErrorBox error={error} compact />}
+      {u.phase === 'error' && u.error && <ErrorBox error={{ kind: u.update ? 'download_corrupt' : 'network', detail: u.error }} compact />}
     </section>
   )
 }

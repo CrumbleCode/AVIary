@@ -7,6 +7,7 @@ import { Loading } from './components/Visuals'
 import { ErrorBox } from './components/ErrorBox'
 import { Dialog } from './components/Dialog'
 import { TitleBar } from './components/TitleBar'
+import { UpdateNotice } from './update/UpdateNotice'
 import { FlowProvider } from './flow/Flow'
 import { useFlow } from './flow/context'
 import { keys, useBoot, useInstalled } from './hooks/data'
@@ -45,6 +46,7 @@ export default function App() {
     <div className="app">
       <TitleBar />
       {body}
+      <UpdateNotice />
     </div>
   )
 }
@@ -123,9 +125,10 @@ function Shell() {
 
   return (
     <div className="app">
+      <UpdateNotice />
       <TitleBar>{search}</TitleBar>
       <div className="shell">
-        <nav className="sidebar" aria-label="AVIary">
+        <nav className="sidebar" aria-label="aVIary">
           <div className="nav-label">{t('nav.menu')}</div>
           <ul>
             {items.map(({ id, icon: Icon, count }) => (

@@ -1,10 +1,10 @@
-//! Path tokens (`{exe}`, `{mods}`, `{root}`, `{localappdata}`) and AVIary's own data folders.
+//! Path tokens (`{exe}`, `{mods}`, `{root}`, `{localappdata}`) and aVIary's own data folders.
 
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::{Error, Result};
 
-/// AVIary's data folder: `%LOCALAPPDATA%\aviary`, or `AVIARY_HOME` when set (tests, portable use).
+/// aVIary's data folder: `%LOCALAPPDATA%\aviary`, or `AVIARY_HOME` when set (tests, portable use).
 pub fn data_home() -> PathBuf {
     if let Some(h) = std::env::var_os("AVIARY_HOME") {
         return PathBuf::from(h);
@@ -20,7 +20,7 @@ pub fn local_app_data() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// The folders inside AVIary's data home.
+/// The folders inside aVIary's data home.
 #[derive(Debug, Clone)]
 pub struct DataDirs {
     pub home: PathBuf,
@@ -63,7 +63,7 @@ pub struct Roots {
     pub exe: PathBuf,
     /// The build's root (the exe folder, or its parent when the exe lives in `bin\`).
     pub root: PathBuf,
-    /// Where AVIary puts mods: the build's first mods folder.
+    /// Where aVIary puts mods: the build's first mods folder.
     pub mods: PathBuf,
 }
 

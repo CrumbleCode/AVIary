@@ -110,7 +110,7 @@ export function Wizard({ boot, onDone, addOnly = false }: { boot: Boot; onDone: 
     <main className="wizard">
       <div className="ambient" aria-hidden="true" />
       {!addOnly && (
-        <img src={wordmark} alt="AVIary" className="wizard-brand" />
+        <img src={wordmark} alt="aVIary" className="wizard-brand" />
       )}
       {!addOnly && (
         <div className="steps" aria-hidden="true">

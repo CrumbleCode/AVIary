@@ -1,8 +1,8 @@
-# AVIary
+# aVIary
 
 A friendly mod manager for Windows: browse mods, install them with one click, switch them on and off, update and remove them cleanly. No folders, no READMEs, no DLLs to understand.
 
-AVIary reads a curated, signed list of mods ([AVIary-registry](https://github.com/crumblecode/AVIary-registry)). Mods stay hosted by their own authors on GitHub; every download is pinned by SHA-256. AVIary never contains or downloads game files, builds or runners, and never runs scripts or programs that come with a mod.
+aVIary reads a curated, signed list of mods ([aVIary-registry](https://github.com/crumblecode/aVIary-registry)). Mods stay hosted by their own authors on GitHub; every download is pinned by SHA-256. aVIary never contains or downloads game files, builds or runners, and never runs scripts or programs that come with a mod.
 
 > **Status:** early development. Not ready for use yet.
 
@@ -24,7 +24,7 @@ fixtures/         fake build folders and test mod zips (no real game files)
 
 ## Integrations
 
-- **Americas Launcher**: when it is installed, AVIary can read its settings (game folder, runner folders, language) and offer to use them, so you do not have to pick folders again. AVIary only reads them and never changes Americas Launcher's files.
+- **Americas Launcher**: when it is installed, aVIary can read its settings (game folder, runner folders, language) and offer to use them, so you do not have to pick folders again. aVIary only reads them and never changes Americas Launcher's files.
 
 ## Disclaimer
 

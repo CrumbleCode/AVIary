@@ -1,6 +1,6 @@
 [package]
 name = "aviary-app"
-description = "AVIary desktop app"
+description = "aVIary desktop app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

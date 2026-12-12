@@ -14,7 +14,7 @@ use aviary_core::session::Session;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "aviary-cli", version = aviary_core::VERSION, about = "AVIary on the command line")]
+#[command(name = "aviary-cli", version = aviary_core::VERSION, about = "aVIary on the command line")]
 struct Cli {
     /// Install to work on (id or label); default: the active one.
     #[arg(long, global = true)]
@@ -41,7 +41,7 @@ enum Cmd {
         #[arg(long)]
         import: bool,
     },
-    /// List the installs AVIary manages.
+    /// List the installs aVIary manages.
     Installs,
     /// Make an install the active one.
     Use {
@@ -450,7 +450,7 @@ fn run(cli: Cli) -> aviary_core::Result<()> {
         }
         Cmd::Source { cmd } => match cmd {
             SourceCmd::List => {
-                println!("{OFFICIAL_ID:<32} AVIary (official, signed)");
+                println!("{OFFICIAL_ID:<32} aVIary (official, signed)");
                 for src in &s.config.sources {
                     println!(
                         "{:<32} {} {}",

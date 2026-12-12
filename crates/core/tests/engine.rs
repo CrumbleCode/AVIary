@@ -76,7 +76,7 @@ fn entry(
     CatalogMod {
         key: id.into(),
         source_id: "official".into(),
-        source_name: "AVIary".into(),
+        source_name: "aVIary".into(),
         trust: Trust::Checked,
         entry: ModEntry {
             schema: 1,

@@ -1,4 +1,4 @@
-//! Tauri shell for AVIary: a thin layer that exposes `aviary-core` to the React UI.
+//! Tauri shell for aVIary: a thin layer that exposes `aviary-core` to the React UI.
 //!
 //! Every command runs its work on a blocking thread so the window never freezes, and returns errors as
 //! `{ kind, detail }`; the UI turns `kind` into one plain sentence and one button.
@@ -536,9 +536,9 @@ struct SourceView {
 fn sources_view(s: &Session) -> Vec<SourceView> {
     let mut v = vec![SourceView {
         id: OFFICIAL_ID.into(),
-        name: "AVIary".into(),
+        name: "aVIary".into(),
         kind: "official".into(),
-        detail: "github.com/CrumbleCode/AVIary-registry".into(),
+        detail: "github.com/CrumbleCode/aVIary-registry".into(),
         enabled: true,
         removable: false,
     }];
@@ -703,7 +703,7 @@ async fn diagnostics(app: AppState<'_>) -> Res<String> {
     blocking(move || {
         let s = lock(&app.session);
         let mut out = format!(
-            "AVIary {}\nWindows: {}\n\n",
+            "aVIary {}\nWindows: {}\n\n",
             aviary_core::VERSION,
             std::env::consts::OS
         );
@@ -773,7 +773,7 @@ pub fn run() {
     let session = match Session::open() {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("AVIary could not open its data folder: {e}");
+            eprintln!("aVIary could not open its data folder: {e}");
             std::process::exit(1);
         }
     };
@@ -842,5 +842,5 @@ pub fn run() {
             diagnostics,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running AVIary");
+        .expect("error while running aVIary");
 }

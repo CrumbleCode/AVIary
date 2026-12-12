@@ -127,7 +127,7 @@ pub fn plan(rules: &[InstallRule], entries: &[Entry]) -> Result<Vec<Placement>> 
 fn add(out: &mut BTreeMap<String, Placement>, from: &str, to: TokenPath) -> Result<()> {
     if is_executable(from) {
         return Err(Error::Invalid(format!(
-            "'{from}' is a program or script; AVIary never places those"
+            "'{from}' is a program or script; aVIary never places those"
         )));
     }
     let key = to.to_string().to_lowercase();

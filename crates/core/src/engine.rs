@@ -132,7 +132,7 @@ pub struct InstallPlan {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Report {
     pub done: Vec<String>,
-    /// Files the user changed, which AVIary left alone or kept in backups.
+    /// Files the user changed, which aVIary left alone or kept in backups.
     pub changed_files: Vec<String>,
     /// Manually placed files moved aside to make room.
     pub backed_up: Vec<String>,
@@ -177,7 +177,7 @@ fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
 
-/// Converts a folder inside the roots back to a token path (for folders AVIary creates).
+/// Converts a folder inside the roots back to a token path (for folders aVIary creates).
 fn to_token(roots: &Roots, p: &Path) -> Option<TokenPath> {
     let mk = |root: RootToken, base: &Path| -> Option<TokenPath> {
         let rel = p.strip_prefix(base).ok()?;
@@ -707,7 +707,7 @@ impl Engine {
             .map(|v| v.version.clone()))
     }
 
-    /// Removes a mod: only files that still match what AVIary put there; changed files go to backups.
+    /// Removes a mod: only files that still match what aVIary put there; changed files go to backups.
     /// Files that were in the way are put back. Fails if other mods need it, unless `cascade`.
     pub fn uninstall(&self, t: Target, key: &str, cascade: bool) -> Result<Report> {
         let (roots, mut state) = self.prepare(t)?;
@@ -758,7 +758,7 @@ impl Engine {
 
     // ----- manually placed files -------------------------------------------------------------------
 
-    /// Mod files in the build that AVIary did not put there: `.dll`/`.asi` in the mods folder and known
+    /// Mod files in the build that aVIary did not put there: `.dll`/`.asi` in the mods folder and known
     /// loader names beside the exe. Nothing else is ever shown or touched.
     pub fn foreign(&self, t: Target) -> Result<Vec<ForeignFile>> {
         let state = self.state(t)?;
@@ -851,7 +851,7 @@ impl Engine {
                 && PROXY_NAMES.contains(&name.as_str()));
         if !allowed {
             return Err(Error::Invalid(format!(
-                "{path} is not a mod file AVIary may touch"
+                "{path} is not a mod file aVIary may touch"
             )));
         }
         let on = tp.resolve(&roots);
@@ -1225,7 +1225,7 @@ fn restore_backups(
     Ok(())
 }
 
-/// Removes folders AVIary created that are now empty, deepest first.
+/// Removes folders aVIary created that are now empty, deepest first.
 fn remove_empty_dirs(tx: &mut Tx, state: &mut InstallState, roots: &Roots) -> Result<()> {
     let mut dirs = state.created_dirs.clone();
     dirs.sort_by_key(|d| {

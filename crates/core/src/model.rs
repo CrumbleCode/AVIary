@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// Current schema version of every registry file.
 pub const SCHEMA: u32 = 1;
 
-/// `builds.json`: the game builds AVIary knows how to put mods into.
+/// `builds.json`: the game builds aVIary knows how to put mods into.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BuildsFile {
     pub schema: u32,
@@ -22,7 +22,7 @@ pub struct BuildDef {
     /// Executable names that identify this build, e.g. `larp.exe`.
     pub exe: Vec<String>,
     /// Folders the build loads mods from. Tokens: `{exe}`, `{root}`, `{localappdata}`.
-    /// The first one is where AVIary puts mods (`{mods}` in install rules).
+    /// The first one is where aVIary puts mods (`{mods}` in install rules).
     pub mods_dirs: Vec<String>,
     /// Process names to look for before changing anything ("close the game first").
     #[serde(default)]
@@ -34,7 +34,7 @@ pub struct BuildDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detect: Option<DetectHints>,
     /// `false` when the exe sits inside the game folder (Darner, VIctory): mods that need files beside
-    /// the exe cannot be installed there, because AVIary never writes into the game folder.
+    /// the exe cannot be installed there, because aVIary never writes into the game folder.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub exe_files: bool,
     /// Environment variable that turns the build's mod loader off, informational.

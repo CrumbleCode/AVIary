@@ -1,4 +1,4 @@
-//! What AVIary has put into one build: every file, who owns it and whether it is on.
+//! What aVIary has put into one build: every file, who owns it and whether it is on.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,7 +20,7 @@ pub struct FileRecord {
     pub size: u64,
 }
 
-/// A file that was in the way and that AVIary set aside, to be put back on uninstall.
+/// A file that was in the way and that aVIary set aside, to be put back on uninstall.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BackupRecord {
     pub original: TokenPath,
@@ -71,12 +71,12 @@ pub struct InstallState {
     pub mods: BTreeMap<String, InstalledMod>,
     #[serde(default)]
     pub backups: Vec<BackupRecord>,
-    /// Manually placed files AVIary switched off (renamed to `.off`).
+    /// Manually placed files aVIary switched off (renamed to `.off`).
     #[serde(default)]
     pub foreign_disabled: Vec<TokenPath>,
     #[serde(default)]
     pub safe_mode: Option<SafeMode>,
-    /// Folders AVIary created in the build (removed again once empty).
+    /// Folders aVIary created in the build (removed again once empty).
     #[serde(default)]
     pub created_dirs: Vec<TokenPath>,
 }
@@ -130,7 +130,7 @@ impl InstallState {
     }
 }
 
-/// Removes the state file of an install (when the user removes the install from AVIary).
+/// Removes the state file of an install (when the user removes the install from aVIary).
 pub fn forget(dirs: &DataDirs, install_id: &str) -> Result<()> {
     let p = InstallState::path(dirs, install_id);
     match std::fs::remove_file(&p) {

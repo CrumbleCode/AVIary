@@ -31,7 +31,7 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-/// Public key of the official AVIary registry. The app refuses an official index not signed by it.
+/// Public key of the official aVIary registry. The app refuses an official index not signed by it.
 pub const OFFICIAL_PUBLIC_KEY: &str = "KKw72u6HhVBbzhwQ3R2Joe+0QqtFpDpha4jct1qmIPM=";
 
 /// A new random signing key, as (secret, public) base64 strings.

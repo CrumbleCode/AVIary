@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "AVIary",
+  "productName": "aVIary",
   "mainBinaryName": "aviary",
   "version": "../package.json",
   "identifier": "io.github.crumblecode.aviary",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "AVIary",
+        "title": "aVIary",
         "width": 1280,
         "height": 820,
         "minWidth": 960,
@@ -67,7 +67,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBCQjFFOEUxQTJCRjUzRDMKUldUVFU3K2k0ZWl4QysxTHRtblM1NHV3dlp5Q3RVQlMrS1Y5SUFvY2RvMjQzdjdLcW1OUEp6Z20K",
       "endpoints": [
-        "https://github.com/CrumbleCode/AVIary/releases/latest/download/latest.json"
+        "https://github.com/CrumbleCode/aVIary/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

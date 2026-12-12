@@ -1,4 +1,4 @@
-//! AVIary engine. No UI code lives here; the CLI and the Tauri app are thin layers on top.
+//! aVIary engine. No UI code lives here; the CLI and the Tauri app are thin layers on top.
 //!
 //! - [`catalog`]: mods from all sources (official signed list, other lists, GitHub repos)
 //! - [`detect`] and [`americas`]: finding builds, importing Americas Launcher's settings

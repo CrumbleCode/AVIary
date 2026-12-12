@@ -1,4 +1,4 @@
-//! Tools for the AVIary registry, used by curators and by the registry's CI:
+//! Tools for the aVIary registry, used by curators and by the registry's CI:
 //! `validate`, `build-index`, `sign`, `verify`, `keygen`, `draft`, `scout` and `watch`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +17,7 @@ use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 
 #[derive(Parser)]
-#[command(name = "registry-tools", version = aviary_core::VERSION, about = "AVIary registry tools")]
+#[command(name = "registry-tools", version = aviary_core::VERSION, about = "aVIary registry tools")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,

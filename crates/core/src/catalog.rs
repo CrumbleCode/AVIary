@@ -1,9 +1,9 @@
 //! The catalog: every mod from every source, merged.
 //!
 //! Sources:
-//! - **official**: AVIary's own list, signed; refused when the signature is wrong.
-//! - **registry**: another list in AVIary's format. Verified when it comes with a public key.
-//! - **github**: a mod author's repo the user added; AVIary follows its releases. Not checked by anyone,
+//! - **official**: aVIary's own list, signed; refused when the signature is wrong.
+//! - **registry**: another list in aVIary's format. Verified when it comes with a public key.
+//! - **github**: a mod author's repo the user added; aVIary follows its releases. Not checked by anyone,
 //!   so the UI shows a clear warning and install rules are guessed from the zip.
 
 use std::path::Path;
@@ -21,18 +21,18 @@ use crate::validate::github_owner_repo;
 pub const OFFICIAL_ID: &str = "official";
 pub const OFFICIAL_INDEX_URLS: [&str; 2] = [
     // CI publishes the signed list to its own branch, so no bot ever writes to the reviewed main branch.
-    "https://raw.githubusercontent.com/CrumbleCode/AVIary-registry/published/index.json",
-    "https://api.github.com/repos/CrumbleCode/AVIary-registry/contents/index.json?ref=published",
+    "https://raw.githubusercontent.com/CrumbleCode/aVIary-registry/published/index.json",
+    "https://api.github.com/repos/CrumbleCode/aVIary-registry/contents/index.json?ref=published",
 ];
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Trust {
-    /// Checked by AVIary's curators (official, signed list).
+    /// Checked by aVIary's curators (official, signed list).
     Checked,
     /// From another list whose signature matched the key the user added.
     Signed,
-    /// Not checked by anyone AVIary knows.
+    /// Not checked by anyone aVIary knows.
     Unverified,
 }
 
@@ -231,7 +231,7 @@ pub fn load(
                 cat.mods.push(CatalogMod {
                     key: key_for(OFFICIAL_ID, &m.id),
                     source_id: OFFICIAL_ID.into(),
-                    source_name: "AVIary".into(),
+                    source_name: "aVIary".into(),
                     trust: Trust::Checked,
                     entry: m,
                 });
@@ -239,7 +239,7 @@ pub fn load(
         }
         Err(e) => {
             cat.offline = matches!(e, Error::Network(_));
-            cat.problems.push(problem(OFFICIAL_ID, "AVIary", &e));
+            cat.problems.push(problem(OFFICIAL_ID, "aVIary", &e));
         }
     }
 
