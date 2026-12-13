@@ -157,6 +157,14 @@ figcaption { font-size: 14px; color: var(--text-3); margin-top: 8px; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 12px; }
 .filters input, .filters select { height: 36px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--s1); color: var(--text); font: inherit; font-size: 14px; }
 .filters input { flex: 1; min-width: 180px; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 14px 0 6px; }
+.pager[hidden] { display: none; }
+.pager button { min-width: 34px; height: 34px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--s1); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.pager button:hover:not(:disabled) { border-color: var(--text-2); }
+.pager button[aria-current="page"] { background: var(--text); color: var(--bg); border-color: var(--text); cursor: default; }
+.pager button:disabled:not([aria-current]) { opacity: .4; cursor: default; }
+.pager .gap { padding: 0 2px; color: var(--text-2); }
+.pager .range { margin-left: auto; font-size: 13px; color: var(--text-2); }
 .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
 .mods { width: 100%; border-collapse: collapse; font-size: 14px; }
 .mods th { text-align: left; font: 500 12px var(--mono); color: var(--text-3); padding: 9px 12px; border-bottom: 1px solid var(--line); background: var(--bg-2); white-space: nowrap; }

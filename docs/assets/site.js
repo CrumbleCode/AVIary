@@ -63,7 +63,7 @@
     .catch(function () { /* the static links stay */ });
 
   // ---- mod table ----
-  var CATS = { gameplay: 'Gameplay', characters: 'Characters', vehicles: 'Vehicles', music: 'Music & radio', camera: 'Camera', coop: 'Co-op', menus: 'Menus', tools: 'Tools' };
+  var CATS = { gameplay: 'Gameplay', characters: 'Characters', vehicles: 'Vehicles', music: 'Music & radio', camera: 'Camera', coop: 'Co-op', menus: 'Trainers', tools: 'Tools' };
   var mods = [], buildNames = {};
   fetch('https://raw.githubusercontent.com/CrumbleCode/aVIary-registry/published/index.json')
     .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
@@ -95,18 +95,26 @@
 
   function latest(m) { return (m.versions || []).filter(function (v) { return v.available !== false; })[0] || (m.versions || [])[0] || {}; }
 
+  var PER_PAGE = 10, page = 0;
+
   function render() {
     var q = $('#q').value.trim().toLowerCase(), cat = $('#cat').value, build = $('#build').value;
     var tb = $('#modRows');
     tb.textContent = '';
-    var shown = 0;
-    mods.forEach(function (m) {
+    var hits = mods.filter(function (m) {
+      var builds = Object.keys(latest(m).builds || {});
+      var sum = (m.summary && m.summary.en) || '';
+      if (q && (m.name + ' ' + (m.author || '') + ' ' + sum).toLowerCase().indexOf(q) < 0) return false;
+      if (cat && (m.category || []).indexOf(cat) < 0) return false;
+      if (build && builds.indexOf(build) < 0) return false;
+      return true;
+    });
+    var pages = Math.max(1, Math.ceil(hits.length / PER_PAGE));
+    if (page >= pages) page = pages - 1;
+    var shown = hits.length;
+    hits.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE).forEach(function (m) {
       var v = latest(m), builds = Object.keys(v.builds || {});
       var sum = (m.summary && m.summary.en) || '';
-      if (q && (m.name + ' ' + (m.author || '') + ' ' + sum).toLowerCase().indexOf(q) < 0) return;
-      if (cat && (m.category || []).indexOf(cat) < 0) return;
-      if (build && builds.indexOf(build) < 0) return;
-      shown++;
       var tr = el('tr');
       var td1 = el('td'), name = el('div', 'name');
       var img = (m.images || [])[0];
@@ -130,8 +138,41 @@
     if (!shown) {
       var tr = el('tr'), td = el('td', 'muted', 'Nothing matches that.'); td.colSpan = 4; tr.appendChild(td); tb.appendChild(tr);
     }
+    pager(pages, shown);
   }
-  ['#q', '#cat', '#build'].forEach(function (s) { $(s).addEventListener('input', render); });
+
+  // Page buttons under the table: 1 2 3 … with the current page, its neighbours, first and last.
+  function pager(pages, total) {
+    var nav = $('#pager');
+    nav.textContent = '';
+    nav.hidden = pages < 2;
+    if (pages < 2) return;
+    function btn(label, to, opts) {
+      var bt = el('button', opts && opts.cls, label);
+      bt.type = 'button';
+      if (opts && opts.aria) bt.setAttribute('aria-label', opts.aria);
+      if (to === page && !(opts && opts.arrow)) bt.setAttribute('aria-current', 'page');
+      bt.disabled = to < 0 || to >= pages || (to === page && !(opts && opts.arrow));
+      bt.addEventListener('click', function () {
+        page = to; render();
+        var top = $('#mods .filters').getBoundingClientRect().top;
+        if (top < 0) $('#mods .filters').scrollIntoView({ block: 'start' });
+      });
+      nav.appendChild(bt);
+    }
+    btn('‹', page - 1, { cls: 'arrow', arrow: true, aria: 'Previous page' });
+    var last = -1;
+    for (var p = 0; p < pages; p++) {
+      if (p === 0 || p === pages - 1 || Math.abs(p - page) <= 1) {
+        if (last >= 0 && p - last > 1) nav.appendChild(el('span', 'gap', '…'));
+        btn(String(p + 1), p);
+        last = p;
+      }
+    }
+    btn('›', page + 1, { cls: 'arrow', arrow: true, aria: 'Next page' });
+    nav.appendChild(el('span', 'range mono', (page * PER_PAGE + 1) + '–' + Math.min(total, page * PER_PAGE + PER_PAGE) + ' of ' + total));
+  }
+  ['#q', '#cat', '#build'].forEach(function (s) { $(s).addEventListener('input', function () { page = 0; render(); }); });
 
   // ---- lightbox for the screenshots ----
   var lb = $('#lightbox');

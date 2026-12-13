@@ -199,7 +199,7 @@
 
 <section id="mods">
   <h2><a href="#mods">#</a> Mods in the list <span class="count mono" id="modCount"></span></h2>
-  <p>Same list the app uses, loaded live from <a href="https://github.com/CrumbleCode/aVIary-registry">aVIary-registry</a>. Everything in it is open source and was looked at by a person before it went in. "Not yet tested" means nobody has confirmed that version on that build, not that it's broken.</p>
+  <p>Same list the app uses, loaded live from <a href="https://github.com/CrumbleCode/aVIary-registry">aVIary-registry</a>. Everything in it has its source on GitHub and was looked at by a person before it went in. "Not yet tested" means nobody has confirmed that version on that build, not that it's broken.</p>
   <div class="filters">
     <input type="search" id="q" placeholder="Search mods" aria-label="Search mods">
     <select id="cat" aria-label="Category"><option value="">All categories</option></select>
@@ -211,6 +211,7 @@
       <tbody id="modRows"><!-- mods --><tr><td colspan="4" class="muted">Loading the list…</td></tr><!-- /mods --></tbody>
     </table>
   </div>
+  <nav class="pager" id="pager" aria-label="Pages of the mod list" hidden></nav>
   <p class="small muted" id="listMeta"></p>
 </section>
 
