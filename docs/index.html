@@ -3,18 +3,313 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'">
-<title>aVIary</title>
-<link rel="stylesheet" href="style.css">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://raw.githubusercontent.com; connect-src https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>aVIary · the one-click mod manager for GTA VI on PC</title>
+<meta name="description" content="aVIary is a free, open-source mod manager for GTA VI on PC. Browse checked mods, install them in one click, switch them on and off, keep mod lists and share your setup.">
+<meta property="og:title" content="aVIary · one-click mod manager">
+<meta property="og:description" content="Browse checked mods, install in one click, switch them on and off, and share your setup as a mod list. Free and open source.">
+<meta property="og:image" content="img/discover.webp">
+<meta name="theme-color" content="#0A0C11">
+<link rel="icon" href="img/mark.png">
+<link rel="preload" href="fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
-<main class="box">
-  <p class="brand">aVIary</p>
-  <h1>A friendly mod manager for Windows</h1>
-  <p class="muted">Browse mods, install them with one click, switch them on and off, and share mod lists.</p>
-  <p><a class="btn" href="https://github.com/CrumbleCode/aVIary/releases/latest">Download</a></p>
-  <p class="small"><a href="https://github.com/CrumbleCode/aVIary">Source code</a> · <a href="https://github.com/CrumbleCode/aVIary-registry">Mod list</a></p>
-  <p class="muted tiny">Not affiliated with Rockstar Games or Take-Two Interactive. Contains no game files. Use only your own legally obtained copy.</p>
+<a class="skip" href="#main">Skip to content</a>
+
+<!-- The flight path: a dashed line that draws itself as you scroll. -->
+<svg class="flight" aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 100 1000"><path id="flightPath" d="M88 0 C 96 80, 20 120, 30 220 S 92 330, 80 430 S 8 560, 22 660 S 96 780, 70 880 S 40 960, 50 1000"/></svg>
+
+<header class="nav" id="top">
+  <a class="nav-brand" href="#top" aria-label="aVIary home"><img src="img/wordmark.png" alt="aVIary" width="132" height="44"></a>
+  <nav class="nav-links" aria-label="Sections">
+    <a href="#features">Features</a>
+    <a href="#lists">Mod lists</a>
+    <a href="#safe">Safety</a>
+    <a href="#modders">For modders</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <a class="btn btn-small" href="https://github.com/CrumbleCode/aVIary/releases/latest">Download</a>
+</header>
+
+<main id="main">
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-copy">
+    <p class="eyebrow"><span class="dot"></span> Free &amp; open source · Windows</p>
+    <h1>Mods, minus <span class="strike">the mess</span><span class="accent">.</span></h1>
+    <p class="lead">aVIary is a one-click mod manager for GTA VI on PC. Pick a mod, press Install, play. Switch mods on and off, keep a setup for every kind of playthrough, and share it with one line.</p>
+    <div class="cta">
+      <a class="btn btn-big" href="https://github.com/CrumbleCode/aVIary/releases/latest">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 21h16"/></svg>
+        Download for Windows
+      </a>
+      <a class="btn btn-ghost btn-big" href="https://github.com/CrumbleCode/aVIary">View the source</a>
+    </div>
+    <ul class="hero-facts">
+      <li><b data-count="mods">37</b> checked mods</li>
+      <li><b>5</b> builds</li>
+      <li><b>0</b> game files</li>
+    </ul>
+  </div>
+  <div class="hero-shot" data-tilt>
+    <div class="window">
+      <img src="img/discover.webp" alt="aVIary's Discover screen: a featured mod, categories and mod cards with screenshots" width="1440" height="900" fetchpriority="high">
+    </div>
+    <div class="float float-a" aria-hidden="true"><span class="ok">✓</span> Installed and switched on</div>
+    <div class="float float-b" aria-hidden="true"><span class="badge-up">↑3</span> updates waiting</div>
+    <div class="float float-c" aria-hidden="true"><span class="switch on"></span> Co-op night</div>
+  </div>
+</section>
+
+<!-- MARQUEE: mods in the list right now (filled live from the signed list) -->
+<section class="marquee" aria-label="Mods in aVIary's list">
+  <div class="marquee-track" id="marquee">
+    <span>VISE</span><span>Kerosene</span><span>ViceHook</span><span>VI:MP</span><span>Riptide</span><span>Protagonist Swap</span><span>SunBurn</span><span>Local Achievements</span><span>VI Ultrawide</span><span>Spotify Radio</span><span>Modmee</span><span>Leonida Undead</span>
+  </div>
+</section>
+
+<!-- SHOWCASE 1: one click -->
+<section class="show" id="features">
+  <div class="show-copy">
+    <p class="num">01 / Install</p>
+    <h2>One click. That's the whole manual.</h2>
+    <p>No READMEs, no guessing which dll goes where on which build. aVIary knows where every file belongs, brings the helper a mod needs (like VISE or ViceHook), and tells you how to use it once it's in.</p>
+    <ul class="ticks">
+      <li>Only shows mods that fit your build</li>
+      <li>Asks before it installs a helper</li>
+      <li>Removes a mod down to the last byte</li>
+    </ul>
+  </div>
+  <div class="stage" data-demo="install" aria-label="Animation: installing a mod in one click" role="img">
+    <div class="mock-card">
+      <img class="mock-art" src="https://raw.githubusercontent.com/Dev-gu/Riptide/main/docs/screenshots/move-edit-hover.png" alt="" width="300" height="150" loading="lazy">
+      <div class="mock-body">
+        <strong>Riptide</strong>
+        <span class="muted">by Dev-gu</span>
+        <p>All-in-one story-mode menu with a builder mode.</p>
+        <div class="mock-foot">
+          <span class="pill pill-warn">Not yet tested</span>
+          <span class="mock-btn" data-el="btn">Install</span>
+        </div>
+        <div class="progress" data-el="progress"><i></i></div>
+      </div>
+    </div>
+    <div class="toast" data-el="toast">
+      <span class="ok">✓</span>
+      <div><strong>Installed and switched on</strong><span>Riptide · ViceHook came along</span></div>
+    </div>
+    <div class="cursor" data-el="cursor"></div>
+  </div>
+</section>
+
+<!-- SHOWCASE 2: mod lists -->
+<section class="show flip" id="lists">
+  <div class="show-copy">
+    <p class="num">02 / Mod lists</p>
+    <h2>A setup for every playthrough.</h2>
+    <p>Keep a list for story mode, one for co-op night, one for a chill drive. Switching lists turns a whole set on and the rest off, in one go. Nothing gets deleted; mods just sleep until you need them.</p>
+    <ul class="ticks">
+      <li>Helpers come along automatically</li>
+      <li>Your lists survive updates and restarts</li>
+      <li>Play without mods with one button, and back</li>
+    </ul>
+  </div>
+  <div class="stage" data-demo="lists" aria-label="Animation: switching between mod lists" role="img">
+    <div class="mock-panel">
+      <div class="mock-listbar">
+        <span class="eyebrow-s">Mod list</span>
+        <span class="mock-select" data-el="listname">Story mode</span>
+      </div>
+      <ul class="mock-rows" data-el="rows">
+        <li data-mod="kerosene"><span class="mini art-k"></span>Kerosene<span class="switch"></span></li>
+        <li data-mod="vimp"><span class="mini art-mp"></span>VI:MP co-op<span class="switch"></span></li>
+        <li data-mod="radio"><span class="mini art-radio"></span>Spotify Radio<span class="switch"></span></li>
+        <li data-mod="sunburn"><span class="mini art-sun"></span>SunBurn<span class="switch"></span></li>
+        <li data-mod="stance"><span class="mini art-v"></span>VI-Stance<span class="switch"></span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- SHOWCASE 3: share -->
+<section class="show">
+  <div class="show-copy">
+    <p class="num">03 / Share</p>
+    <h2>Your whole setup, in one line.</h2>
+    <p>Share a list as a single line of text or a link, and post it on Reddit or Discord. Whoever opens it sees what they already have and what's missing, and aVIary installs the rest at the exact versions you used.</p>
+    <ul class="ticks">
+      <li>Works inside any post or comment</li>
+      <li>Nothing installs until they click</li>
+      <li>Unknown sources need an explicit yes</li>
+    </ul>
+  </div>
+  <div class="stage" data-demo="share" aria-label="Animation: a shared mod list is pasted and imported" role="img">
+    <div class="mock-post">
+      <div class="post-head"><span class="avatar"></span><b>u/leonida_nights</b><span class="muted">· 2h</span></div>
+      <p>my co-op list, works great on LarpCity</p>
+      <code data-el="code"></code>
+    </div>
+    <div class="mock-dialog" data-el="dialog">
+      <strong>Import a mod list</strong>
+      <span class="muted small">Co-op night · 2 to install, 2 already here</span>
+      <ul>
+        <li><span>VI:MP</span><span class="pill pill-warn">Will be installed</span></li>
+        <li><span>Kerosene</span><span class="pill pill-ok">Already here</span></li>
+        <li><span>Spotify Radio</span><span class="pill pill-ok">Already here</span></li>
+        <li><span>Local Achievements</span><span class="pill pill-warn">Will be installed</span></li>
+      </ul>
+      <span class="mock-btn wide">Install 2 mods and switch</span>
+    </div>
+  </div>
+</section>
+
+<!-- SHOWCASE 4: updates -->
+<section class="show flip">
+  <div class="show-copy">
+    <p class="num">04 / Updates</p>
+    <h2>Updates you can see coming.</h2>
+    <p>A badge tells you when a mod has a new version. Update one, or all of them at once. New release broke something? Pick an older version on the mod's page and aVIary keeps you there until you say otherwise.</p>
+    <ul class="ticks">
+      <li>Older versions one dropdown away</li>
+      <li>Your settings files are kept on update</li>
+      <li>The app updates itself, signed</li>
+    </ul>
+  </div>
+  <div class="stage" data-demo="updates" aria-label="Animation: updating all mods at once" role="img">
+    <div class="mock-panel">
+      <div class="mock-head-row">
+        <strong>My mods</strong>
+        <span class="mock-btn" data-el="all">Update all (3)</span>
+      </div>
+      <ul class="mock-rows upd">
+        <li><span class="mini art-v2"></span><span class="grow">VISE <em data-to="0.5.0">0.4.0</em></span><span class="pill pill-acc" data-el="u">Update</span></li>
+        <li><span class="mini art-hook"></span><span class="grow">ViceHook <em data-to="0.9.0">0.6.1</em></span><span class="pill pill-acc" data-el="u">Update</span></li>
+        <li><span class="mini art-k"></span><span class="grow">Kerosene <em data-to="0.11.1">0.11.0</em></span><span class="pill pill-acc" data-el="u">Update</span></li>
+        <li><span class="mini art-l"></span><span class="grow">Lightbar <em>1.0.1</em></span><span class="pill">version kept</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- PRODUCT PHOTOS -->
+<section class="photos" aria-labelledby="photos-title">
+  <div class="section-head">
+    <p class="num">The app</p>
+    <h2 id="photos-title">Built to feel like part of your setup.</h2>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Screens">
+    <button type="button" role="tab" aria-selected="true" data-shot="discover-grid">Discover</button>
+    <button type="button" role="tab" aria-selected="false" data-shot="modpage">Mod page</button>
+    <button type="button" role="tab" aria-selected="false" data-shot="mymods">My mods</button>
+    <button type="button" role="tab" aria-selected="false" data-shot="characters">Categories</button>
+    <button type="button" role="tab" aria-selected="false" data-shot="share">Sharing</button>
+  </div>
+  <figure class="window big">
+    <img id="shot" src="img/discover-grid.webp" alt="aVIary screenshot" width="1440" height="900" loading="lazy">
+  </figure>
+  <p class="caption" id="caption">Discover: every mod in the list, with screenshots, popularity and whether it fits your build.</p>
+</section>
+
+<!-- FEATURE GRID -->
+<section class="grid-section" aria-labelledby="more-title">
+  <div class="section-head">
+    <p class="num">Everything else</p>
+    <h2 id="more-title">The details that make it boring, in a good way.</h2>
+  </div>
+  <div class="features">
+    <article><span class="ico">⌖</span><h3>Fits your build</h3><p>Finds your game and tells LarpCity, VODKA, Darner, VIctory and Clancy apart. Mods that can't work on yours stay out of sight.</p></article>
+    <article><span class="ico">⏻</span><h3>Instant on and off</h3><p>Switch a mod off without uninstalling it. Files you placed by hand show up too, and switch the same way.</p></article>
+    <article><span class="ico">◐</span><h3>Play without mods</h3><p>One button turns everything off to check whether a crash is a mod's fault. One more brings it all back.</p></article>
+    <article><span class="ico">↺</span><h3>Every version</h3><p>Install an older release of a mod. Go back when an update misbehaves; aVIary remembers you wanted that one.</p></article>
+    <article><span class="ico">⇄</span><h3>Clean removal</h3><p>Every change runs as one transaction. Removing a mod leaves the folder exactly as it was, even after a crash halfway.</p></article>
+    <article><span class="ico">⛓</span><h3>Install links</h3><p>"Install with aVIary" links for mod pages, READMEs and posts. Clicking opens the mod in the app; you still choose.</p></article>
+    <article><span class="ico">⊕</span><h3>Your own sources</h3><p>Add someone else's signed list or any GitHub repo. Their mods show up clearly marked as not checked by aVIary.</p></article>
+    <article><span class="ico">⇣</span><h3>Americas Launcher</h3><p>Already use it? aVIary can read its settings so you don't pick your folders twice. It asks first and only reads.</p></article>
+    <article><span class="ico">Aa</span><h3>English and Dutch</h3><p>The whole app, in two languages. Light and dark theme, and it respects "reduce motion".</p></article>
+  </div>
+</section>
+
+<!-- SAFETY -->
+<section class="safe" id="safe" aria-labelledby="safe-title">
+  <div class="safe-copy">
+    <p class="num">05 / Safety</p>
+    <h2 id="safe-title">Careful by design, not by promise.</h2>
+    <p>Every mod in aVIary's list is open source and stays on its author's own GitHub. A curator looks at each one before it's listed. The list itself is signed, and aVIary checks every download against the SHA-256 that was checked. If an author swaps a file afterwards, aVIary refuses it.</p>
+  </div>
+  <ol class="chain">
+    <li><b>Open source</b><span>every listed mod</span></li>
+    <li><b>Reviewed</b><span>by a curator, by pull request</span></li>
+    <li><b>Signed list</b><span>checked on every refresh</span></li>
+    <li><b>Pinned files</b><span>SHA-256 before anything is unpacked</span></li>
+    <li><b>No scripts</b><span>a mod's .bat, .cmd and .ps1 never run</span></li>
+    <li><b>No game files</b><span>aVIary never downloads or ships them</span></li>
+  </ol>
+</section>
+
+<!-- BUILDS -->
+<section class="builds" aria-label="Supported builds">
+  <p class="muted">Works with</p>
+  <ul>
+    <li>LarpCity</li><li>VODKA</li><li>Darner</li><li>VIctory</li><li>Clancy</li>
+  </ul>
+</section>
+
+<!-- MODDERS -->
+<section class="modders" id="modders" aria-labelledby="modders-title">
+  <div class="section-head">
+    <p class="num">06 / For modders</p>
+    <h2 id="modders-title">Made a mod? Get it in front of players.</h2>
+  </div>
+  <div class="modder-grid">
+    <article class="step"><span class="step-n">1</span><h3>Open a pull request</h3><p>Add one JSON file to <a href="https://github.com/CrumbleCode/aVIary-registry">aVIary-registry</a>, or fill in the "Submit a mod" form. CI downloads your release and checks every file.</p></article>
+    <article class="step"><span class="step-n">2</span><h3>A curator tries it</h3><p>Mods from outside the curators place files only, so players can switch them on, off and remove them in one click.</p></article>
+    <article class="step"><span class="step-n">3</span><h3>New releases follow</h3><p>A bot picks up your new GitHub releases every day. No resubmitting for every update.</p></article>
+  </div>
+  <div class="snippet">
+    <div class="snippet-head"><span>Put an install button in your README</span><button type="button" class="copy" data-copy="snippet">Copy</button></div>
+    <pre id="snippet">[![Install with aVIary](https://crumblecode.github.io/aVIary/img/install-badge.svg)](https://crumblecode.github.io/aVIary/open/?mod=YOUR-MOD-ID)</pre>
+    <img src="img/install-badge.svg" alt="Install with aVIary" width="190" height="36">
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="faq" id="faq" aria-labelledby="faq-title">
+  <div class="section-head">
+    <p class="num">FAQ</p>
+    <h2 id="faq-title">Questions people ask.</h2>
+  </div>
+  <details><summary>Is aVIary free?</summary><p>Yes, and open source under the MIT license. No account, no ads, no tracking.</p></details>
+  <details><summary>Does it contain or download game files?</summary><p>No. aVIary never ships, downloads or changes game files, and it doesn't download builds or runners either. You need your own legally obtained copy.</p></details>
+  <details><summary>Which builds does it support?</summary><p>LarpCity, VODKA, Darner, VIctory and Clancy. Each mod says which builds it was made for and tested on; mods that can't work on yours are hidden.</p></details>
+  <details><summary>What if a mod breaks my game?</summary><p>Press "Play without mods" to switch everything off in one go, then switch mods back one by one. Or go back to an older version of the mod. Nothing is deleted when you switch off.</p></details>
+  <details><summary>Can I add mods that aren't in the list?</summary><p>Yes: add someone else's list or any GitHub repository under Settings → Sources. Those mods are marked as not checked by aVIary. Files you placed by hand show up in My mods and can be switched too.</p></details>
+  <details><summary>How do I remove aVIary?</summary><p>Uninstall your mods in the app first if you want your folders back as they were, then remove aVIary from Windows' Apps list.</p></details>
+</section>
+
+<!-- FINAL CTA -->
+<section class="final">
+  <img src="img/mark.png" alt="" width="72" height="72" class="final-mark">
+  <h2>Ready when you are.</h2>
+  <p>About 6 MB. Updates itself. Leaves your game alone.</p>
+  <a class="btn btn-big" href="https://github.com/CrumbleCode/aVIary/releases/latest">Download aVIary for Windows</a>
+</section>
+
 </main>
+
+<footer class="foot">
+  <img src="img/wordmark.png" alt="aVIary" width="108" height="36">
+  <nav aria-label="Links">
+    <a href="https://github.com/CrumbleCode/aVIary">Source</a>
+    <a href="https://github.com/CrumbleCode/aVIary-registry">Mod list</a>
+    <a href="https://github.com/CrumbleCode/aVIary/releases">Releases</a>
+    <a href="https://github.com/CrumbleCode/aVIary/issues">Report a problem</a>
+  </nav>
+  <p class="legal">Not affiliated with Rockstar Games or Take-Two Interactive. Contains no game files. Use only your own legally obtained copy. Mods belong to their authors.</p>
+</footer>
+
+<script src="assets/site.js"></script>
 </body>
 </html>
