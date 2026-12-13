@@ -12,8 +12,8 @@ use crate::paths::check_relative;
 pub const MAX_ARCHIVE_BYTES: u64 = 300 * 1024 * 1024;
 /// Largest total size after extraction.
 pub const MAX_EXTRACTED_BYTES: u64 = 1024 * 1024 * 1024;
-/// Largest single file without a curator's reason.
-pub const MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
+/// Largest single file in an archive (an app runtime such as a bundled Python DLL can pass 100 MB).
+pub const MAX_FILE_BYTES: u64 = 250 * 1024 * 1024;
 pub const MAX_ENTRIES: usize = 20_000;
 /// Compression ratio above which an entry is treated as a zip bomb.
 const MAX_RATIO: u64 = 200;
