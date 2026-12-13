@@ -179,8 +179,18 @@ pub fn encode(list: &SharedList) -> String {
 /// Reads a shared list: the one-line code (anywhere in the pasted text) or plain JSON.
 pub fn decode(text: &str) -> Result<SharedList> {
     let text = text.trim();
-    let list: SharedList = if let Some(pos) = text.find(CODE_PREFIX) {
-        let code: String = text[pos + CODE_PREFIX.len()..]
+    // The code itself, or a share link to it (https://aviary.at/open/?list=..., aviary://list/...).
+    let start = text
+        .find(CODE_PREFIX)
+        .map(|p| p + CODE_PREFIX.len())
+        .or_else(|| text.find("?list=").map(|p| p + "?list=".len()))
+        .or_else(|| text.find("&list=").map(|p| p + "&list=".len()))
+        .or_else(|| {
+            text.find("aviary://list/")
+                .map(|p| p + "aviary://list/".len())
+        });
+    let list: SharedList = if let Some(pos) = start {
+        let code: String = text[pos..]
             .chars()
             .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
             .collect();
@@ -334,6 +344,16 @@ mod tests {
         let pasted = format!("My co-op list for aVIary:\n\n{code}\n\nhave fun!");
         assert_eq!(decode(&pasted).unwrap(), l);
         assert_eq!(decode(&serde_json::to_string(&l).unwrap()).unwrap(), l);
+        // Share links work too: the new site, the old github.io address and aviary://.
+        let bare = &code[CODE_PREFIX.len()..];
+        for link in [
+            format!("https://aviary.at/open/?list={bare}"),
+            format!("look: https://crumblecode.github.io/aVIary/open/?list={bare} enjoy"),
+            format!("https://aviary.at/open/?x=1&list={bare}"),
+            format!("aviary://list/{bare}"),
+        ] {
+            assert_eq!(decode(&link).unwrap(), l, "{link}");
+        }
         assert!(decode("hello").is_err());
         assert!(decode(&format!("{CODE_PREFIX}!!!")).is_err());
     }

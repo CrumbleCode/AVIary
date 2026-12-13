@@ -301,7 +301,7 @@
     "shareText": "Copy this line and post it anywhere (Reddit, Discord). Others paste it under Import; aVIary installs what they miss.",
     "copy": "Copy",
     "importTitle": "Import a mod list",
-    "importText": "Paste a mod list (the line that starts with AVIARY-LIST:).",
+    "importText": "Paste a mod list: the line that starts with AVIARY-LIST:, or a link to one.",
     "check": "Check",
     "importing": "Setting up {{name}}…",
     "installAndSwitch_one": "Install {{count}} mod and switch",

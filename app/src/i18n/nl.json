@@ -301,7 +301,7 @@
     "shareText": "Kopieer deze regel en plaats hem waar je wil (Reddit, Discord). Anderen plakken hem bij Importeren; aVIary installeert wat ze missen.",
     "copy": "Kopiëren",
     "importTitle": "Een modlijst importeren",
-    "importText": "Plak een modlijst (de regel die begint met AVIARY-LIST:).",
+    "importText": "Plak een modlijst: de regel die begint met AVIARY-LIST:, of een link ernaar.",
     "check": "Nakijken",
     "importing": "{{name}} klaarzetten…",
     "installAndSwitch_one": "{{count}} mod installeren en wisselen",

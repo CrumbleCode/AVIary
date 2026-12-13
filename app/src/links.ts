@@ -18,7 +18,7 @@ export function parseLink(raw: string): AppLink | null {
 }
 
 /** The https page that hands a link to the app (GitHub and Reddit do not open aviary:// links). */
-export const LINK_PAGE = 'https://crumblecode.github.io/aVIary/open/'
+export const LINK_PAGE = 'https://aviary.at/open/'
 
 export const modLink = (id: string) => `${LINK_PAGE}?mod=${encodeURIComponent(id)}`
 export const listLink = (code: string) => `${LINK_PAGE}?list=${encodeURIComponent(code.replace(/^AVIARY-LIST:/, ''))}`
