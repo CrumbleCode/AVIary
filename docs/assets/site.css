@@ -53,7 +53,7 @@ h3 { font: 700 18px var(--display); margin: 26px 0 8px; }
 
 /* Intro + download */
 .wordmark { width: 200px; display: block; margin: 0 0 14px -4px; }
-.tagline { font-size: 19px; color: var(--text); font-weight: 500; }
+.tagline { font: 500 19px/1.5 'Inter', sans-serif; letter-spacing: 0; color: var(--text); margin: 0 0 14px; }
 .intro > p:not(.tagline) { color: var(--text-2); }
 .dl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 22px 0 10px; }
 .dl-btn { display: inline-flex; align-items: center; gap: 10px; padding: 11px 18px; border-radius: 8px; background: var(--acc); color: var(--on-acc); text-decoration: none; font: 600 16px var(--display); }

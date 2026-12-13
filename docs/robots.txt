@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /open/
+
+Sitemap: https://crumblecode.github.io/aVIary/sitemap.xml

@@ -7,9 +7,39 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>aVIary - mod manager for GTA VI on PC</title>
 <meta name="description" content="Free, open-source mod manager for GTA VI on PC. Installs mods from a reviewed list, turns them on and off, and removes them cleanly. Works with LarpCity, VODKA, Darner, VIctory and Clancy.">
+<link rel="canonical" href="https://crumblecode.github.io/aVIary/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="aVIary">
+<meta property="og:url" content="https://crumblecode.github.io/aVIary/">
 <meta property="og:title" content="aVIary - mod manager for GTA VI on PC">
 <meta property="og:description" content="Installs mods from a reviewed list, turns them on and off, and removes them cleanly. Free and open source.">
-<meta property="og:image" content="img/discover.webp">
+<meta property="og:image" content="https://crumblecode.github.io/aVIary/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="aVIary, mod manager for GTA VI on PC">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="sitemap" type="application/xml" href="sitemap.xml">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "aVIary",
+  "description": "Free, open-source mod manager for GTA VI on PC. Installs mods from a reviewed list, turns them on and off, and removes them cleanly. Works with LarpCity, VODKA, Darner, VIctory and Clancy.",
+  "url": "https://crumblecode.github.io/aVIary/",
+  "applicationCategory": "UtilitiesApplication",
+  "applicationSubCategory": "Mod manager",
+  "operatingSystem": "Windows 10, Windows 11",
+  "downloadUrl": "https://github.com/CrumbleCode/aVIary/releases/latest",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "screenshot": "https://crumblecode.github.io/aVIary/img/discover.webp",
+  "image": "https://crumblecode.github.io/aVIary/img/og.png",
+  "inLanguage": ["en", "nl"],
+  "sameAs": ["https://github.com/CrumbleCode/aVIary"]
+}
+</script>
 <meta name="theme-color" content="#0A0C11">
 <link rel="icon" href="img/mark.png">
 <link rel="stylesheet" href="assets/site.css">
@@ -47,7 +77,7 @@
 
 <section class="intro" id="download">
   <img class="wordmark" src="img/wordmark.png" alt="aVIary" width="240" height="80">
-  <p class="tagline">Mod manager for GTA VI on PC. Works with LarpCity, VODKA, Darner, VIctory and Clancy.</p>
+  <h1 class="tagline">aVIary is a mod manager for GTA VI on PC. Works with LarpCity, VODKA, Darner, VIctory and Clancy.</h1>
   <p>Pick a mod from the list and click Install. aVIary puts the files in your build's mods folder, installs the framework the mod needs (ViceHook, VISE and so on) and keeps track of every file. Uninstalling removes all of it, and you can also just turn a mod off for a while.</p>
 
   <div class="dl">
@@ -178,7 +208,7 @@
   <div class="table-wrap">
     <table class="mods">
       <thead><tr><th>Mod</th><th>What it does</th><th>Builds</th><th><span class="sr">Open</span></th></tr></thead>
-      <tbody id="modRows"><tr><td colspan="4" class="muted">Loading the list…</td></tr></tbody>
+      <tbody id="modRows"><!-- mods --><tr><td colspan="4" class="muted">Loading the list…</td></tr><!-- /mods --></tbody>
     </table>
   </div>
   <p class="small muted" id="listMeta"></p>
@@ -225,7 +255,7 @@
 
 <section id="changelog">
   <h2><a href="#changelog">#</a> Changelog</h2>
-  <div id="releases"><p class="muted">See the <a href="https://github.com/CrumbleCode/aVIary/releases">releases page</a>.</p></div>
+  <div id="releases"><!-- releases --><p class="muted">See the <a href="https://github.com/CrumbleCode/aVIary/releases">releases page</a>.</p><!-- /releases --></div>
 </section>
 
 </main>
