@@ -1,6 +1,8 @@
 //! A journaled set of file changes in a build folder.
 //!
-//! Every step is written to the journal *before* it is carried out, and each step can be undone. If aVIary
+//! Every step is written to the journal *before* it is carried out, and each step can be undone. Steps are
+//! appended one line at a time to `<install>.journal.steps` (the header in `.journal.json` is only rewritten
+//! at the start and at the commit), so a change of thousands of files costs one short write per file. If aVIary
 //! is closed, crashes or loses power halfway, the next start finds the journal and either finishes the
 //! change (when it had reached the commit) or undoes every step (when it had not). Files are never deleted
 //! during a change: they are moved to `trash\<tx>` and only purged after the commit.
@@ -53,6 +55,35 @@ pub fn journal_path(dirs: &DataDirs, install_id: &str) -> PathBuf {
     dirs.state().join(format!("{install_id}.journal.json"))
 }
 
+/// The append-only list of steps that goes with a journal, one JSON object per line.
+pub fn steps_path(dirs: &DataDirs, install_id: &str) -> PathBuf {
+    dirs.state().join(format!("{install_id}.journal.steps"))
+}
+
+/// Reads the steps of a journal: those in the header (journals written by aVIary 0.1.4 and older) and
+/// those in the steps file. A last line cut off by a crash is ignored: that step had not started yet.
+fn load_steps(dirs: &DataDirs, j: &mut Journal) -> Result<()> {
+    let p = steps_path(dirs, &j.install_id);
+    let text = match fs::read_to_string(&p) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e).ctx(|| p.display().to_string()),
+    };
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        match serde_json::from_str::<Step>(line) {
+            Ok(step) => j.steps.push(step),
+            Err(_) => break,
+        }
+    }
+    Ok(())
+}
+
+fn remove_journal(dirs: &DataDirs, install_id: &str) -> Result<()> {
+    let _ = fs::remove_file(steps_path(dirs, install_id));
+    let p = journal_path(dirs, install_id);
+    fs::remove_file(&p).ctx(|| p.display().to_string())
+}
+
 /// What `recover` did with an unfinished change.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -65,6 +96,7 @@ pub struct Tx<'a> {
     dirs: &'a DataDirs,
     j: Journal,
     path: PathBuf,
+    steps: fs::File,
     done: bool,
 }
 
@@ -102,10 +134,17 @@ impl<'a> Tx<'a> {
             steps: vec![],
             target: None,
         };
+        let sp = steps_path(dirs, install_id);
+        if let Some(parent) = sp.parent() {
+            fs::create_dir_all(parent).ctx(|| parent.display().to_string())?;
+        }
+        // A steps file without a header is left over from a change that never got going: start clean.
+        let steps = fs::File::create(&sp).ctx(|| sp.display().to_string())?;
         let tx = Self {
             dirs,
             j,
             path,
+            steps,
             done: false,
         };
         tx.persist()?;
@@ -116,13 +155,29 @@ impl<'a> Tx<'a> {
         &self.j.id
     }
 
+    /// Writes the header. Its `steps` stay empty: they live in the steps file.
     fn persist(&self) -> Result<()> {
-        write_json_atomic(&self.path, &self.j)
+        let header = Journal {
+            steps: vec![],
+            ..self.j.clone()
+        };
+        write_json_atomic(&self.path, &header)
     }
 
+    /// Appends a step to the steps file and makes sure it is on disk before the step is carried out.
     fn record(&mut self, step: Step) -> Result<()> {
+        use std::io::Write;
+        let mut line = serde_json::to_vec(&step).ctx(|| "journal step".to_string())?;
+        line.push(b'\n');
+        let sp = || {
+            steps_path(self.dirs, &self.j.install_id)
+                .display()
+                .to_string()
+        };
+        self.steps.write_all(&line).ctx(sp)?;
+        self.steps.sync_data().ctx(sp)?;
         self.j.steps.push(step);
-        self.persist()
+        Ok(())
     }
 
     fn after_step(&self) {
@@ -235,7 +290,7 @@ impl<'a> Tx<'a> {
     pub fn rollback(mut self) -> Result<()> {
         undo(&self.j)?;
         let _ = remove_tree(&self.trash_dir());
-        fs::remove_file(&self.path).ctx(|| self.path.display().to_string())?;
+        remove_journal(self.dirs, &self.j.install_id)?;
         self.done = true;
         Ok(())
     }
@@ -253,7 +308,7 @@ impl Drop for Tx<'_> {
                 return;
             }
             let _ = remove_tree(&self.trash_dir());
-            let _ = fs::remove_file(&self.path);
+            let _ = remove_journal(self.dirs, &self.j.install_id);
         }
     }
 }
@@ -263,8 +318,7 @@ fn finish(dirs: &DataDirs, j: &Journal) -> Result<()> {
         state.save(dirs)?;
     }
     let _ = remove_tree(&dirs.trash().join(&j.id));
-    let p = journal_path(dirs, &j.install_id);
-    fs::remove_file(&p).ctx(|| p.display().to_string())
+    remove_journal(dirs, &j.install_id)
 }
 
 fn undo(j: &Journal) -> Result<()> {
@@ -307,7 +361,7 @@ pub fn recover(dirs: &DataDirs, install_id: &str) -> Result<Option<Recovery>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e).ctx(|| p.display().to_string()),
     };
-    let j: Journal = match serde_json::from_slice(&bytes) {
+    let mut j: Journal = match serde_json::from_slice(&bytes) {
         Ok(j) => j,
         Err(_) => {
             // The journal itself was cut off while being written: its last step never started.
@@ -316,13 +370,14 @@ pub fn recover(dirs: &DataDirs, install_id: &str) -> Result<Option<Recovery>> {
             return Ok(None);
         }
     };
+    load_steps(dirs, &mut j)?;
     if j.phase == Phase::Committing {
         finish(dirs, &j)?;
         Ok(Some(Recovery::Finished))
     } else {
         undo(&j)?;
         let _ = remove_tree(&dirs.trash().join(&j.id));
-        fs::remove_file(&p).ctx(|| p.display().to_string())?;
+        remove_journal(dirs, install_id)?;
         Ok(Some(Recovery::RolledBack))
     }
 }
@@ -377,6 +432,66 @@ mod tests {
             tx.copy(&src, &t.path().join("b")).unwrap();
         }
         assert!(!t.path().join("b").exists());
+    }
+
+    #[test]
+    fn recover_rolls_back_from_steps_file_and_ignores_a_torn_line() {
+        let t = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(t.path().join("home"));
+        let game = t.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("theirs.dll"), b"theirs").unwrap();
+        let src = t.path().join("src.dll");
+        fs::write(&src, b"ours").unwrap();
+        {
+            let mut tx = Tx::begin(&dirs, "i1", "test").unwrap();
+            tx.trash(&game.join("theirs.dll"), "theirs.dll").unwrap();
+            for i in 0..50 {
+                tx.copy(&src, &game.join(format!("mods/m{i}.dll"))).unwrap();
+            }
+            // Simulate a crash: the transaction is never dropped normally.
+            std::mem::forget(tx);
+        }
+        // The header holds no steps; they are all in the steps file.
+        let header: Journal =
+            serde_json::from_slice(&fs::read(journal_path(&dirs, "i1")).unwrap()).unwrap();
+        assert!(header.steps.is_empty());
+        {
+            use std::io::Write;
+            let mut f = fs::OpenOptions::new()
+                .append(true)
+                .open(steps_path(&dirs, "i1"))
+                .unwrap();
+            f.write_all(b"{\"op\":\"copy\",\"src\":").unwrap();
+        }
+        assert_eq!(recover(&dirs, "i1").unwrap(), Some(Recovery::RolledBack));
+        assert_eq!(fs::read(game.join("theirs.dll")).unwrap(), b"theirs");
+        assert!(!game.join("mods").exists());
+        assert!(!journal_path(&dirs, "i1").exists());
+        assert!(!steps_path(&dirs, "i1").exists());
+    }
+
+    #[test]
+    fn recover_reads_old_journals_with_inline_steps() {
+        let t = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(t.path().join("home"));
+        let made = t.path().join("made.dll");
+        fs::write(&made, b"x").unwrap();
+        let j = Journal {
+            id: "old".into(),
+            install_id: "i1".into(),
+            op: "test".into(),
+            started: String::new(),
+            phase: Phase::Running,
+            steps: vec![Step::Copy {
+                src: made.clone(),
+                dst: made.clone(),
+            }],
+            target: None,
+        };
+        write_json_atomic(&journal_path(&dirs, "i1"), &j).unwrap();
+        assert_eq!(recover(&dirs, "i1").unwrap(), Some(Recovery::RolledBack));
+        assert!(!made.exists());
     }
 
     #[test]
