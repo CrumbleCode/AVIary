@@ -90,7 +90,7 @@
   <p class="small muted">Free, MIT licensed, no account. Older versions are on the <a href="https://github.com/CrumbleCode/aVIary/releases">releases page</a>. Once installed, the app updates itself.</p>
 
   <figure class="shot">
-    <a href="img/discover.webp"><img src="img/discover.webp" alt="The Discover tab in aVIary, showing a featured mod and a grid of mods" width="1440" height="900"></a>
+    <a href="img/discover.webp" data-lightbox data-caption="Discover: mods that can't run on your build are hidden."><img src="img/discover.webp" alt="The Discover tab in aVIary, showing a featured mod and a grid of mods" width="1440" height="900"></a>
     <figcaption>The Discover tab. Mods that can't run on your build are hidden.</figcaption>
   </figure>
 </section>
@@ -190,10 +190,10 @@
   </div>
 
   <div class="thumbs">
-    <a href="img/modpage.webp"><img src="img/modpage.webp" alt="Mod page with version picker" width="1440" height="900" loading="lazy"><span>Mod page</span></a>
-    <a href="img/mymods.webp"><img src="img/mymods.webp" alt="My mods with mod lists" width="1440" height="900" loading="lazy"><span>My mods</span></a>
-    <a href="img/share.webp"><img src="img/share.webp" alt="Sharing a mod list" width="1440" height="900" loading="lazy"><span>Sharing a list</span></a>
-    <a href="img/characters.webp"><img src="img/characters.webp" alt="Characters category" width="1440" height="900" loading="lazy"><span>Categories</span></a>
+    <a href="img/modpage.webp" data-lightbox data-caption="A mod page: how to use it, what it needs, version picker and install link."><img src="img/modpage.webp" alt="Mod page with version picker" width="1440" height="900" loading="lazy"><span>Mod page</span></a>
+    <a href="img/mymods.webp" data-lightbox data-caption="My mods: mod lists, on/off switches and updates."><img src="img/mymods.webp" alt="My mods with mod lists" width="1440" height="900" loading="lazy"><span>My mods</span></a>
+    <a href="img/share.webp" data-lightbox data-caption="Sharing a mod list as a code or a link."><img src="img/share.webp" alt="Sharing a mod list" width="1440" height="900" loading="lazy"><span>Sharing a list</span></a>
+    <a href="img/characters.webp" data-lightbox data-caption="The Characters category."><img src="img/characters.webp" alt="Characters category" width="1440" height="900" loading="lazy"><span>Categories</span></a>
   </div>
 </section>
 
@@ -265,6 +265,16 @@
   <p>aVIary is a community project, <a href="https://github.com/CrumbleCode/aVIary">source on GitHub</a>. Bugs and ideas go in the <a href="https://github.com/CrumbleCode/aVIary/issues">issues</a>.</p>
   <p class="muted">Not affiliated with Rockstar Games or Take-Two Interactive. Contains no game files. Use only your own legally obtained copy. Mods belong to their authors.</p>
 </footer>
+
+<dialog class="lightbox" id="lightbox" aria-label="Screenshot">
+  <figure>
+    <img id="lbImg" alt="">
+    <figcaption><span id="lbCap"></span> <span class="mono muted" id="lbNum"></span></figcaption>
+  </figure>
+  <button type="button" class="lb-btn lb-close" data-lb="close" aria-label="Close">✕</button>
+  <button type="button" class="lb-btn lb-prev" data-lb="prev" aria-label="Previous screenshot">‹</button>
+  <button type="button" class="lb-btn lb-next" data-lb="next" aria-label="Next screenshot">›</button>
+</dialog>
 
 <script src="assets/site.js"></script>
 </body>

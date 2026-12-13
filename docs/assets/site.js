@@ -133,6 +133,49 @@
   }
   ['#q', '#cat', '#build'].forEach(function (s) { $(s).addEventListener('input', render); });
 
+  // ---- lightbox for the screenshots ----
+  var lb = $('#lightbox');
+  var shots = $$('[data-lightbox]');
+  if (lb && lb.showModal && shots.length) {
+    var lbImg = $('#lbImg'), cur = 0;
+    var show = function (i) {
+      cur = (i + shots.length) % shots.length;
+      var a = shots[cur], thumb = $('img', a);
+      lbImg.classList.add('loading');
+      lbImg.onload = function () { lbImg.classList.remove('loading'); };
+      lbImg.src = a.getAttribute('href');
+      lbImg.alt = thumb ? thumb.alt : '';
+      $('#lbCap').textContent = a.getAttribute('data-caption') || '';
+      $('#lbNum').textContent = (cur + 1) + ' / ' + shots.length;
+      new Image().src = shots[(cur + 1) % shots.length].getAttribute('href'); // preload the next one
+    };
+    shots.forEach(function (a, i) {
+      a.addEventListener('click', function (e) {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return; // keep "open in new tab"
+        e.preventDefault();
+        show(i);
+        lb.showModal();
+      });
+    });
+    lb.addEventListener('click', function (e) {
+      var act = e.target.closest('[data-lb]');
+      if (act) { var k = act.getAttribute('data-lb'); if (k === 'close') lb.close(); else show(cur + (k === 'next' ? 1 : -1)); return; }
+      if (e.target === lb || e.target.tagName === 'FIGURE') lb.close(); // click next to the image
+    });
+    lb.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight') show(cur + 1);
+      else if (e.key === 'ArrowLeft') show(cur - 1);
+    });
+    var x0 = null;
+    lb.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+    lb.addEventListener('touchend', function (e) {
+      if (x0 == null) return;
+      var dx = e.changedTouches[0].clientX - x0; x0 = null;
+      if (Math.abs(dx) > 50) show(cur + (dx < 0 ? 1 : -1));
+    });
+    lb.addEventListener('close', function () { lbImg.removeAttribute('src'); });
+  }
+
   // ---- copy button ----
   $$('[data-copy]').forEach(function (b) {
     b.addEventListener('click', function () {
