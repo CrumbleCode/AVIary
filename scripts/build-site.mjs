@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-const SITE = 'https://crumblecode.github.io/aVIary/'
+const SITE = 'https://aviary.at/'
 const INDEX = 'https://raw.githubusercontent.com/CrumbleCode/aVIary-registry/published/index.json'
 const RELEASES = 'https://api.github.com/repos/CrumbleCode/aVIary/releases?per_page=4'
 const out = process.argv[2]
