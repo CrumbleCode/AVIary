@@ -312,6 +312,14 @@
       "needs_source": "Nieuwe bron",
       "not_found": "Niet gevonden",
       "not_switchable": "Eigen installer"
-    }
+    },
+    "shareLinkText": "Of deel hem als link: wie erop klikt, opent de lijst in aVIary.",
+    "copyLink": "Link kopiëren"
+  },
+  "links": {
+    "bad": "Die link kon niet gelezen worden.",
+    "copyMod": "Installatielink kopiëren",
+    "copyModHelp": "Een link die deze mod opent in aVIary, voor een README, Reddit of Discord",
+    "copied": "Link gekopieerd"
   }
 }

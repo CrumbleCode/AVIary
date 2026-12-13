@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ArrowLeft, BookOpen, Download, ExternalLink, History, Play, Puzzle, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
+import { Link2, ArrowLeft, BookOpen, Download, ExternalLink, History, Play, Puzzle, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import { api, compareVersions, latestVersion, tr } from '../api'
 import { buildName, modFit, modStatus, useCatalog, useInstalled } from '../hooks/data'
 import { useFlow } from '../flow/context'
+import { modLink } from '../links'
 import { TrustBadges } from './Discover'
 import { Toggle } from '../components/Toggle'
 import { ModArt } from '../components/Visuals'
@@ -36,6 +37,7 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
   const mod = catalog.data?.mods.find((m) => m.key === modKey)
   const [picked, setPicked] = useState<string | null>(null)
   const [big, setBig] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const back = (
     <button type="button" className="back" onClick={onBack}>
       <ArrowLeft size={16} />
@@ -253,6 +255,21 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
             {t('mod.viewOnGithub')}
             <ExternalLink size={15} />
           </button>
+          {mod.source_id === 'official' && (
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ width: '100%' }}
+              title={t('links.copyModHelp')}
+              onClick={() => {
+                void navigator.clipboard.writeText(modLink(e.id))
+                setCopied(true)
+              }}
+            >
+              <Link2 size={15} />
+              {copied ? t('links.copied') : t('links.copyMod')}
+            </button>
+          )}
         </aside>
       </div>
     </div>

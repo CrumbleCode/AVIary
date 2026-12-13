@@ -51,7 +51,8 @@ enum Cmd {
         #[arg(long, default_value_t = 4)]
         max: usize,
     },
-    /// Add other GitHub releases of listed mods as extra versions, when the newest listed
+    /// Add other GitHub releases of listed mods as extra versions (newer ones always, older ones up
+    /// to --max), when the newest listed
     /// version's rules fit them unchanged. Downloads each to check it.
     Versions {
         #[arg(default_value = ".")]
@@ -421,14 +422,25 @@ fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
         let tag_zip = base.asset.url.contains("/archive/refs/tags/");
         let mut entry = m.clone();
         let mut added = vec![];
+        let mut seen_newer = false;
         for rel in releases
             .iter()
             .filter(|r| !r.draft && (base_pre || !r.prerelease))
         {
-            if entry.versions.len() >= max {
-                break;
-            }
             let ver = strip(&rel.tag_name);
+            // Newer releases are always tried; older ones only until the entry has `max` versions.
+            let newer = aviary_core::model::compare_versions(&ver, &strip(&base.version))
+                == std::cmp::Ordering::Greater;
+            if !newer && entry.versions.len() >= max {
+                continue;
+            }
+            // Of the releases newer than the entry, only the newest one: no steps in between.
+            if newer {
+                if seen_newer {
+                    continue;
+                }
+                seen_newer = true;
+            }
             if entry.versions.iter().any(|v| strip(&v.version) == ver) {
                 continue;
             }
@@ -450,7 +462,15 @@ fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
                 });
                 match a {
                     Some(a) => (a.browser_download_url.clone(), a.size),
-                    None => continue,
+                    None => {
+                        if newer {
+                            println!(
+                                "{} {ver}: new release needs a curator (no download with the same name)",
+                                m.id
+                            );
+                        }
+                        continue;
+                    }
                 }
             };
             let file = tmp.join(format!("{}-{ver}", m.id));
@@ -499,7 +519,15 @@ fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
                 entry.versions.push(v);
                 added.push(ver);
             } else {
-                println!("{} {ver}: skipped ({})", m.id, problems.join("; "));
+                if newer {
+                    println!(
+                        "{} {ver}: new release needs a curator ({})",
+                        m.id,
+                        problems.join("; ")
+                    );
+                } else {
+                    println!("{} {ver}: skipped ({})", m.id, problems.join("; "));
+                }
             }
         }
         if !added.is_empty() {

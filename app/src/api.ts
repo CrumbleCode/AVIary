@@ -265,6 +265,7 @@ export const api = {
   updateMod: (key: string, version?: string) => invoke<Report>('update_mod', { key, version: version ?? null }),
   previousVersion: (key: string) => invoke<string | null>('previous_version', { key }),
   uninstall: (key: string, cascade = false) => invoke<Report>('uninstall', { key, cascade }),
+  takeLinks: () => invoke<string[]>('take_links'),
   modLists: () => invoke<ListsView>('mod_lists'),
   saveList: (name: string, mods?: string[]) => invoke<ListsView>('save_list', { name, mods: mods ?? null }),
   renameList: (from: string, to: string) => invoke<ListsView>('rename_list', { from, to }),

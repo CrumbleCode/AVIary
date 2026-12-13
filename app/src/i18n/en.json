@@ -312,6 +312,14 @@
       "needs_source": "New source",
       "not_found": "Not found",
       "not_switchable": "Own installer"
-    }
+    },
+    "shareLinkText": "Or share it as a link: clicking it opens the list in aVIary.",
+    "copyLink": "Copy link"
+  },
+  "links": {
+    "bad": "That link could not be read.",
+    "copyMod": "Copy install link",
+    "copyModHelp": "A link that opens this mod in aVIary, for a README, Reddit or Discord",
+    "copied": "Link copied"
   }
 }

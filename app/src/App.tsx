@@ -10,6 +10,8 @@ import { TitleBar } from './components/TitleBar'
 import { UpdateNotice } from './update/UpdateNotice'
 import { FlowProvider } from './flow/Flow'
 import { useFlow } from './flow/context'
+import { listen } from '@tauri-apps/api/event'
+import { parseLink } from './links'
 import { keys, modStatus, useBoot, useCatalog, useInstalled } from './hooks/data'
 import { resolveLanguage, setLanguage } from './i18n'
 import { Discover } from './screens/Discover'
@@ -60,6 +62,25 @@ function Shell() {
   const [view, setView] = useState<View>({ name: 'discover' })
   const [query, setQuery] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
+  const [importText, setImportText] = useState<string | null>(null)
+
+  // Links clicked on the web (aviary://mod/<id>, aviary://list/<code>): show the mod or the list.
+  useEffect(() => {
+    const handle = (links: string[]) => {
+      for (const raw of links) {
+        const l = parseLink(raw)
+        if (!l) setNotice(t('links.bad'))
+        else if (l.kind === 'mod') setView({ name: 'mod', key: l.id, from: 'discover' })
+        else {
+          setImportText(l.text)
+          setView({ name: 'mymods' })
+        }
+      }
+    }
+    void api.takeLinks().then(handle)
+    const un = listen('links', () => void api.takeLinks().then(handle))
+    return () => void un.then((f) => f())
+  }, [t])
 
   const nav = (name: Tab) => setView({ name })
   const tab = view.name === 'mod' ? view.from : view.name
@@ -187,6 +208,8 @@ function Shell() {
               onOpen={(key) => setView({ name: 'mod', key, from: 'mymods' })}
               onChooseAgain={() => setView({ name: 'addgame' })}
               onDiscover={() => nav('discover')}
+              importText={importText}
+              onImportShown={() => setImportText(null)}
             />
           )}
           {view.name === 'mod' && <ModPage key={view.key} modKey={view.key} onBack={() => nav(view.from)} />}

@@ -50,6 +50,23 @@ struct App {
     session: Mutex<Session>,
     catalog: Mutex<Option<Arc<Catalog>>>,
     scan_stop: AtomicBool,
+    /// aviary:// links the app was opened with and the window has not picked up yet.
+    links: Mutex<Vec<String>>,
+}
+
+/// The aviary:// links among command-line arguments (Windows passes the clicked link as one).
+fn links_in(args: &[String]) -> Vec<String> {
+    args.iter()
+        .filter(|a| a.len() < 20_000 && a.to_ascii_lowercase().starts_with("aviary://"))
+        .take(4)
+        .cloned()
+        .collect()
+}
+
+/// Hands the links the app was opened with to the window (once).
+#[tauri::command]
+fn take_links(app: AppState<'_>) -> Vec<String> {
+    std::mem::take(&mut *lock(&app.links))
 }
 
 type AppState<'a> = State<'a, Arc<App>>;
@@ -932,10 +949,18 @@ pub fn run() {
         session: Mutex::new(session),
         catalog: Mutex::new(None),
         scan_stop: AtomicBool::new(false),
+        links: Mutex::new(links_in(&std::env::args().collect::<Vec<_>>())),
     });
 
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let links = links_in(&args);
+            if !links.is_empty() {
+                if let Some(st) = app.try_state::<Arc<App>>() {
+                    lock(&st.links).extend(links);
+                }
+                let _ = app.emit("links", ());
+            }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
@@ -954,6 +979,7 @@ pub fn run() {
                 .max_file_size(2_000_000)
                 .build(),
         )
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -979,6 +1005,7 @@ pub fn run() {
             previous_version,
             uninstall,
             launch_program,
+            take_links,
             mod_lists,
             save_list,
             rename_list,

@@ -1,0 +1,24 @@
+/** aviary:// links: what a clicked link asks the app to show. Never installs by itself. */
+export type AppLink = { kind: 'mod'; id: string } | { kind: 'list'; text: string }
+
+export function parseLink(raw: string): AppLink | null {
+  const m = /^aviary:\/\/([a-z]+)\/?(.*)$/i.exec(raw.trim())
+  if (!m) return null
+  const kind = m[1].toLowerCase()
+  const rest = m[2].replace(/\/+$/, '')
+  if (kind === 'mod' || kind === 'install') {
+    const id = decodeURIComponent(rest.split(/[/?#]/)[0] ?? '')
+    return /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(id) ? { kind: 'mod', id: id.toLowerCase() } : null
+  }
+  if (kind === 'list') {
+    const code = decodeURIComponent(rest).replace(/^AVIARY-LIST:/i, '')
+    return /^[A-Za-z0-9_-]{8,}$/.test(code) ? { kind: 'list', text: `AVIARY-LIST:${code}` } : null
+  }
+  return null
+}
+
+/** The https page that hands a link to the app (GitHub and Reddit do not open aviary:// links). */
+export const LINK_PAGE = 'https://crumblecode.github.io/aVIary/open/'
+
+export const modLink = (id: string) => `${LINK_PAGE}?mod=${encodeURIComponent(id)}`
+export const listLink = (code: string) => `${LINK_PAGE}?list=${encodeURIComponent(code.replace(/^AVIARY-LIST:/, ''))}`

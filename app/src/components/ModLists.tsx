@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
 import { Copy, Download, ListPlus, Pencil, Share2, Trash2, Upload } from 'lucide-react'
@@ -6,6 +6,7 @@ import { api, toUiError, type ImportPreview, type SharedSource } from '../api'
 import { Dialog } from './Dialog'
 import { ErrorBox } from './ErrorBox'
 import { keys, useModLists, useRefresh } from '../hooks/data'
+import { listLink } from '../links'
 import { useFlow } from '../flow/context'
 
 type Open =
@@ -19,7 +20,7 @@ const sourceLabel = (s: SharedSource) =>
   s === 'official' ? 'aVIary' : 'registry' in s ? s.registry.url : `github.com/${s.github.repo}`
 
 /** The mod list bar on My mods: pick a list, make, rename, delete, share and import lists. */
-export function ModLists() {
+export function ModLists({ importText, onImportShown }: { importText?: string | null; onImportShown?: () => void } = {}) {
   const { t } = useTranslation()
   const flow = useFlow()
   const lists = useModLists()
@@ -157,26 +158,48 @@ export function ModLists() {
         >
           <p>{t('lists.shareText')}</p>
           <textarea className="search wide code" readOnly rows={4} value={open.code} onFocus={(e) => e.currentTarget.select()} />
+          <p className="muted small">{t('lists.shareLinkText')}</p>
+          <div className="row">
+            <input className="search wide" readOnly value={listLink(open.code)} onFocus={(e) => e.currentTarget.select()} />
+            <button type="button" className="btn-secondary small" onClick={() => void navigator.clipboard.writeText(listLink(open.code))}>
+              <Copy size={15} />
+              {t('lists.copyLink')}
+            </button>
+          </div>
         </Dialog>
       )}
 
-      {open.kind === 'import' && <ImportDialog onClose={close} onDone={after} />}
+      {(open.kind === 'import' || !!importText) && (
+        <ImportDialog
+          key={importText ?? 'manual'}
+          initial={importText ?? ''}
+          onClose={() => {
+            onImportShown?.()
+            close()
+          }}
+          onDone={after}
+        />
+      )}
     </section>
   )
 }
 
-function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function ImportDialog({ initial = '', onClose, onDone }: { initial?: string; onClose: () => void; onDone: () => void }) {
   const { t } = useTranslation()
   const flow = useFlow()
-  const [text, setText] = useState('')
+  const [text, setText] = useState(initial)
   const [preview, setPreview] = useState<ImportPreview | null>(null)
   const [error, setError] = useState<unknown>(null)
   const lists = useModLists()
 
-  const check = () => {
+  const check = (value = text) => {
     setError(null)
-    api.importPreview(text).then(setPreview, setError)
+    api.importPreview(value).then(setPreview, setError)
   }
+  // Opened from a link: show what it holds straight away (installing still needs a click).
+  useEffect(() => {
+    if (initial) api.importPreview(initial).then(setPreview, setError)
+  }, [initial])
 
   const go = (p: ImportPreview) => {
     onClose()
@@ -238,7 +261,7 @@ function ImportDialog({ onClose, onDone }: { onClose: () => void; onDone: () => 
                 : t('lists.switchNow')}
             </button>
           ) : (
-            <button type="button" className="btn-primary" disabled={!text.trim()} onClick={check}>
+            <button type="button" className="btn-primary" disabled={!text.trim()} onClick={() => check()}>
               {t('lists.check')}
             </button>
           )}

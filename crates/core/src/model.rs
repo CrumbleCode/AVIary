@@ -145,7 +145,53 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
     let parse = |s: &str| semver::Version::parse(s.trim_start_matches('v')).ok();
     match (parse(a), parse(b)) {
         (Some(x), Some(y)) => x.cmp(&y),
-        _ => a.cmp(b),
+        _ => natural_cmp(a.trim_start_matches('v'), b.trim_start_matches('v')),
+    }
+}
+
+/// Text order with numbers compared as numbers: p11.99 < p11.187, 0.8 < 0.8.5.
+fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    fn runs(s: &str) -> Vec<(bool, &str)> {
+        let mut out = vec![];
+        let mut start = 0;
+        let bytes = s.as_bytes();
+        for i in 1..=bytes.len() {
+            if i == bytes.len() || bytes[i].is_ascii_digit() != bytes[start].is_ascii_digit() {
+                out.push((bytes[start].is_ascii_digit(), &s[start..i]));
+                start = i;
+            }
+        }
+        out
+    }
+    let (x, y) = (runs(a), runs(b));
+    for (p, q) in x.iter().zip(y.iter()) {
+        let o = match (p, q) {
+            ((true, p), (true, q)) => {
+                let (p, q) = (p.trim_start_matches('0'), q.trim_start_matches('0'));
+                p.len().cmp(&q.len()).then_with(|| p.cmp(q))
+            }
+            ((_, p), (_, q)) => p.cmp(q),
+        };
+        if o != std::cmp::Ordering::Equal {
+            return o;
+        }
+    }
+    x.len().cmp(&y.len())
+}
+
+#[cfg(test)]
+mod version_order {
+    use super::compare_versions as c;
+    use std::cmp::Ordering::*;
+
+    #[test]
+    fn numbers_inside_text_compare_as_numbers() {
+        assert_eq!(c("p11.99", "p11.187"), Less);
+        assert_eq!(c("0.8", "0.8.5"), Less);
+        assert_eq!(c("alpha-2.2", "alpha-2.10"), Less);
+        assert_eq!(c("v1.2.0", "1.10.0"), Less);
+        assert_eq!(c("2.1", "2.0.91"), Greater);
+        assert_eq!(c("1.0.0-alpha", "1.0.0"), Less);
     }
 }
 

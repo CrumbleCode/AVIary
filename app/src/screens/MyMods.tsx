@@ -9,7 +9,19 @@ import { ModLists } from '../components/ModLists'
 import { useFlow } from '../flow/context'
 import { modStatus, useCatalog, useInstalled, useRefresh } from '../hooks/data'
 
-export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: string) => void; onChooseAgain: () => void; onDiscover: () => void }) {
+export function MyMods({
+  onOpen,
+  onChooseAgain,
+  onDiscover,
+  importText,
+  onImportShown,
+}: {
+  onOpen: (key: string) => void
+  onChooseAgain: () => void
+  onDiscover: () => void
+  importText?: string | null
+  onImportShown?: () => void
+}) {
   const { t, i18n } = useTranslation()
   const installed = useInstalled()
   const catalog = useCatalog()
@@ -63,7 +75,7 @@ export function MyMods({ onOpen, onChooseAgain, onDiscover }: { onOpen: (key: st
         </div>
       </header>
 
-      {mods.length > 0 && <ModLists />}
+      {(mods.length > 0 || importText) && <ModLists importText={importText} onImportShown={onImportShown} />}
 
       {mods.length > 0 && (
         <div className="stat-row">
