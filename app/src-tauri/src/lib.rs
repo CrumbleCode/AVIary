@@ -452,6 +452,12 @@ fn with_target<T: Send + 'static>(
 }
 
 #[tauri::command]
+async fn set_pinned(app: AppState<'_>, key: String, pinned: bool) -> Res<()> {
+    let app = app.inner().clone();
+    blocking(move || with_target(&app, |s, t| s.engine.set_pinned(t, &key, pinned))).await
+}
+
+#[tauri::command]
 async fn mod_lists(app: AppState<'_>) -> Res<ListsView> {
     let app = app.inner().clone();
     blocking(move || with_target(&app, |s, t| s.engine.lists(t))).await
@@ -1006,6 +1012,7 @@ pub fn run() {
             uninstall,
             launch_program,
             take_links,
+            set_pinned,
             mod_lists,
             save_list,
             rename_list,

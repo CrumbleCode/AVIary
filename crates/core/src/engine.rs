@@ -595,6 +595,12 @@ impl Engine {
                     if m.installer.is_some() {
                         report.run_installers.push(s.key.clone());
                     }
+                    // An older version chosen on purpose stays: no update is offered for it.
+                    if cm.entry.latest().map(|l| l.version.as_str()) == Some(s.version.as_str()) {
+                        state.pinned.remove(&s.key);
+                    } else {
+                        state.pinned.insert(s.key.clone());
+                    }
                     state.mods.insert(s.key.clone(), m);
                     report.done.push(format!(
                         "{}:{}",
@@ -797,6 +803,7 @@ impl Engine {
             for l in state.lists.iter_mut() {
                 l.mods.retain(|x| x != k);
             }
+            state.pinned.remove(k);
             report.done.push(format!("uninstall:{k}"));
         }
         remove_empty_dirs(&mut tx, &mut state, &roots)?;
@@ -1108,7 +1115,7 @@ impl Engine {
         mods: Option<Vec<String>>,
     ) -> Result<crate::lists::ListsView> {
         let name = crate::lists::check_name(name)?;
-        let (_, mut state) = self.prepare(t)?;
+        let mut state = self.state(t)?; // no files change: fine while the game runs
         let mods = mods.unwrap_or_else(|| crate::lists::current(&state));
         Self::keep_active_list(&mut state);
         match state.lists.iter_mut().find(|l| l.name == name) {
@@ -1121,7 +1128,7 @@ impl Engine {
 
     pub fn rename_list(&self, t: Target, from: &str, to: &str) -> Result<crate::lists::ListsView> {
         let to = crate::lists::check_name(to)?;
-        let (_, mut state) = self.prepare(t)?;
+        let mut state = self.state(t)?;
         Self::keep_active_list(&mut state);
         if state.lists.iter().any(|l| l.name == to) {
             return Err(Error::Conflict(format!(
@@ -1143,7 +1150,7 @@ impl Engine {
 
     /// Deletes a list (not the active one; switch first). Mods stay installed.
     pub fn delete_list(&self, t: Target, name: &str) -> Result<crate::lists::ListsView> {
-        let (_, mut state) = self.prepare(t)?;
+        let mut state = self.state(t)?;
         if crate::lists::active_name(&state) == name {
             return Err(Error::Invalid(
                 "switch to another list before deleting this one".into(),
@@ -1152,6 +1159,20 @@ impl Engine {
         state.lists.retain(|l| l.name != name);
         state.save(&self.dirs)?;
         Ok(crate::lists::view(&state))
+    }
+
+    /// Keeps a mod at its version (no updates offered) or offers updates again. Changes no files.
+    pub fn set_pinned(&self, t: Target, key: &str, pinned: bool) -> Result<()> {
+        let mut state = self.state(t)?;
+        if !state.mods.contains_key(key) {
+            return Err(Error::NotFound(key.into()));
+        }
+        if pinned {
+            state.pinned.insert(key.into());
+        } else {
+            state.pinned.remove(key);
+        }
+        state.save(&self.dirs)
     }
 
     /// Stores what is on now in the active list, so switching back restores it.

@@ -124,7 +124,9 @@
     "newest": "nieuwste",
     "installVersion": "{{version}} installeren",
     "switchVersion": "Naar {{version}} wisselen",
-    "enlarge": "Groter tonen"
+    "enlarge": "Groter tonen",
+    "kept": "Je houdt bewust versie {{version}}, dus aVIary biedt {{newest}} niet aan.",
+    "offerUpdates": "Updates weer aanbieden"
   },
   "mymods": {
     "title": "Mijn mods",
@@ -148,7 +150,8 @@
     "stats_updates": "Updates",
     "ownInstaller": "Eigen installer",
     "updatesWaiting_one": "{{count}} update klaar",
-    "updatesWaiting_other": "{{count}} updates klaar"
+    "updatesWaiting_other": "{{count}} updates klaar",
+    "kept": "versie vastgehouden"
   },
   "settings": {
     "title": "Instellingen",

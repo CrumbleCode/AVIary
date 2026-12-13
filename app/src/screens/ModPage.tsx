@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link2, ArrowLeft, BookOpen, Download, ExternalLink, History, Play, Puzzle, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react'
 import { api, compareVersions, latestVersion, tr } from '../api'
-import { buildName, modFit, modStatus, useCatalog, useInstalled } from '../hooks/data'
+import { buildName, modFit, modStatus, useCatalog, useInstalled, useRefresh } from '../hooks/data'
 import { useFlow } from '../flow/context'
 import { modLink } from '../links'
 import { TrustBadges } from './Discover'
@@ -34,6 +34,7 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
   const catalog = useCatalog()
   const installed = useInstalled()
   const flow = useFlow()
+  const refresh = useRefresh()
   const mod = catalog.data?.mods.find((m) => m.key === modKey)
   const [picked, setPicked] = useState<string | null>(null)
   const [big, setBig] = useState<string | null>(null)
@@ -51,6 +52,7 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
   const status = modStatus(mod, installed.data)
   const choices = e.versions.filter((x) => x.available !== false).sort((a, b) => compareVersions(b.version, a.version))
   const chosen = picked ?? choices[0]?.version ?? ''
+  const shown = choices.find((c) => c.version === chosen) ?? v
   const im = installed.data?.state.mods[mod.key]
   const build = buildName(catalog.data, installed.data?.build_id)
   const fit = modFit(mod, installed.data?.build_id)
@@ -77,6 +79,23 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
         {v?.installer && !im && <p className="fit-note">{t('mod.installerNote')}</p>}
         {(v?.launch?.length ?? 0) > 0 && !im && (
           <p className="fit-note">{t('mod.programNote', { programs: v!.launch!.map((l) => tr(l.label, lang)).join(', ') })}</p>
+        )}
+        {im && installed.data?.state.pinned?.includes(mod.key) && v && compareVersions(v.version, im.version) > 0 && (
+          <p className="fit-note">
+            {t('mod.kept', { version: im.version, newest: v.version })}{' '}
+            <button
+              type="button"
+              className="btn-ghost small"
+              onClick={() =>
+                flow.run(t('common.loading'), async () => {
+                  await api.setPinned(mod.key, false)
+                  refresh()
+                })
+              }
+            >
+              {t('mod.offerUpdates')}
+            </button>
+          </p>
         )}
         <div className="mod-actions">
           {choices.length > 1 && !blocked && (
@@ -191,13 +210,14 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
               <img src={big} alt="" />
             </div>
           )}
-          {v?.changelog && tr(v.changelog, lang) && (
+          {shown?.changelog && tr(shown.changelog, lang) && (
             <section className="panel">
               <h2>
                 <History size={18} />
                 {t('mod.changelog')}
+                {shown !== v && <span className="muted small"> · {shown.version}</span>}
               </h2>
-              <p className="pre">{plain(tr(v.changelog, lang))}</p>
+              <p className="pre">{plain(tr(shown.changelog, lang))}</p>
             </section>
           )}
         </div>

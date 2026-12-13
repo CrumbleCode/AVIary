@@ -124,7 +124,9 @@
     "newest": "newest",
     "installVersion": "Install {{version}}",
     "switchVersion": "Switch to {{version}}",
-    "enlarge": "Show larger"
+    "enlarge": "Show larger",
+    "kept": "You keep version {{version}} on purpose, so aVIary does not offer {{newest}}.",
+    "offerUpdates": "Offer updates again"
   },
   "mymods": {
     "title": "My mods",
@@ -148,7 +150,8 @@
     "stats_updates": "Updates",
     "ownInstaller": "Own installer",
     "updatesWaiting_one": "{{count}} update waiting",
-    "updatesWaiting_other": "{{count}} updates waiting"
+    "updatesWaiting_other": "{{count}} updates waiting",
+    "kept": "version kept"
   },
   "settings": {
     "title": "Settings",

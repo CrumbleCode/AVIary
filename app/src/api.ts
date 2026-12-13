@@ -154,6 +154,7 @@ export interface InstalledMod {
 export interface InstallState {
   mods: Record<string, InstalledMod>
   safe_mode: { ours: string[]; foreign: string[]; since: string } | null
+  pinned?: string[]
 }
 
 export interface ForeignFile {
@@ -265,6 +266,7 @@ export const api = {
   updateMod: (key: string, version?: string) => invoke<Report>('update_mod', { key, version: version ?? null }),
   previousVersion: (key: string) => invoke<string | null>('previous_version', { key }),
   uninstall: (key: string, cascade = false) => invoke<Report>('uninstall', { key, cascade }),
+  setPinned: (key: string, pinned: boolean) => invoke<void>('set_pinned', { key, pinned }),
   takeLinks: () => invoke<string[]>('take_links'),
   modLists: () => invoke<ListsView>('mod_lists'),
   saveList: (name: string, mods?: string[]) => invoke<ListsView>('save_list', { name, mods: mods ?? null }),

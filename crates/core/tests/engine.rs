@@ -377,6 +377,11 @@ fn full_cycle_leaves_folder_byte_for_byte() {
         b"kerosene v1"
     );
     assert!(!exe_dir.join("mods/Kerosene/new-in-v2.dat").exists());
+    // Going back on purpose keeps that version: no update is offered for it.
+    assert!(w.engine.state(t).unwrap().pinned.contains("kerosene"));
+    w.engine.set_pinned(t, "kerosene", false).unwrap();
+    assert!(w.engine.state(t).unwrap().pinned.is_empty());
+    w.engine.set_pinned(t, "kerosene", true).unwrap();
 
     // Put the settings back as shipped so the final folder can match byte for byte.
     fs::write(
@@ -389,6 +394,7 @@ fn full_cycle_leaves_folder_byte_for_byte() {
     w.engine.uninstall(t, "kerosene", false).unwrap();
     assert_eq!(snapshot(&w.builds_dir()), before);
     assert!(w.engine.state(t).unwrap().mods.is_empty());
+    assert!(w.engine.state(t).unwrap().pinned.is_empty());
 }
 
 #[test]

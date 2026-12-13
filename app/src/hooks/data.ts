@@ -60,6 +60,7 @@ export type ModStatus = 'none' | 'installed' | 'update'
 export function modStatus(mod: CatalogMod, installed: Installed | null | undefined): ModStatus {
   const im = installed?.state.mods[mod.key]
   if (!im) return 'none'
+  if (installed?.state.pinned?.includes(mod.key)) return 'installed'
   const latest = latestVersion(mod.entry)
   if (latest && compareVersions(latest.version, im.version) > 0) return 'update'
   return 'installed'

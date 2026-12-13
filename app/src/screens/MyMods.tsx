@@ -152,6 +152,7 @@ export function MyMods({
                   <strong>{m.name}</strong>
                   <span className="muted small">
                     {m.version}
+                    {data.state.pinned?.includes(m.key) && ` · ${t('mymods.kept')}`}
                     {m.kind === 'framework' && ` · ${t('discover.helper')}`}
                     {m.source !== 'official' && ` · ${t('mymods.fromSource', { source: c?.source_name ?? m.source })}`}
                   </span>

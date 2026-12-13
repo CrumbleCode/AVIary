@@ -1,6 +1,6 @@
 //! What aVIary has put into one build: every file, who owns it and whether it is on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -123,6 +123,9 @@ pub struct InstallState {
     pub lists: Vec<crate::lists::ModList>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_list: Option<String>,
+    /// Mods kept at an older version on purpose: no update is offered for them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub pinned: BTreeSet<String>,
 }
 
 impl InstallState {
@@ -137,6 +140,7 @@ impl InstallState {
             created_dirs: vec![],
             lists: vec![],
             active_list: None,
+            pinned: BTreeSet::new(),
         }
     }
 
