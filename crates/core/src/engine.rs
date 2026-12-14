@@ -20,7 +20,7 @@ use crate::paths::{DataDirs, RootToken, Roots, TokenPath};
 use crate::rules::{self, Placement};
 use crate::state::{
     BackupRecord, FileRecord, IniRecord, InstallState, InstalledMod, InstallerRecord,
-    ProgramRecord, SafeMode, off_path,
+    ProgramRecord, SafeMode, off_path, parked_path,
 };
 use crate::tx::{self, Recovery, Tx};
 
@@ -1007,8 +1007,7 @@ impl Engine {
         if !roots_missing {
             for m in state.mods.values() {
                 for f in &m.files {
-                    let on = f.path.resolve(&roots);
-                    let p = if m.enabled { on } else { off_path(&on) };
+                    let p = current_copy(&self.dirs, &state, &roots, m, f);
                     let kind = if !p.exists() {
                         Some(ProblemKind::Missing)
                     } else if m.keep_on_update.iter().any(|k| lower(k) == lower(&f.path)) {
@@ -1074,9 +1073,31 @@ impl Engine {
         let mut tx = Tx::begin(&self.dirs, &t.install.id, "fix")?;
         let mut updated = m.clone();
         for f in updated.files.iter_mut() {
-            let on = f.path.resolve(&roots);
-            let p = if m.enabled { on } else { off_path(&on) };
-            if !p.exists() && !f.from.is_empty() {
+            let p = current_copy(&self.dirs, &state, &roots, &m, f);
+            if p.exists() {
+                continue;
+            }
+            // A copy aVIary set aside by mistake as someone else's file (an earlier clash over a
+            // shared name such as `ViceHook.dll`): it is this mod's own, so it goes back.
+            let found = state.backups.iter().position(|b| {
+                b.sha256 == f.sha256
+                    && (lower(&b.original) == lower(&f.path)
+                        || lower(&b.original) == format!("{}.off", lower(&f.path)))
+            });
+            if let Some(i) = found {
+                let b = state.backups.remove(i);
+                let src = self
+                    .dirs
+                    .backups()
+                    .join(&state.install_id)
+                    .join(b.stored.replace('/', std::path::MAIN_SEPARATOR_STR));
+                if src.exists() {
+                    tx.mv(&src, &p)?;
+                    report.done.push(format!("restored:{}", f.path));
+                    continue;
+                }
+            }
+            if !f.from.is_empty() {
                 let src = item.file(&f.from);
                 if let Some(parent) = p.parent() {
                     for d in tx.mkdirs(parent)? {
@@ -1395,6 +1416,44 @@ fn check_enable_conflicts(state: &InstallState, m: &InstalledMod) -> Result<()> 
     Ok(())
 }
 
+/// Where a mod's own copy of a file is now: the name itself while the mod is on; while it is off,
+/// `.off`, or its parked copy when `.off` holds another mod's copy (or is missing and a parked one exists).
+fn current_copy(
+    dirs: &DataDirs,
+    state: &InstallState,
+    roots: &Roots,
+    m: &InstalledMod,
+    f: &FileRecord,
+) -> PathBuf {
+    let on = f.path.resolve(roots);
+    if m.enabled {
+        return on;
+    }
+    let off = off_path(&on);
+    let parked = parked_path(dirs, &state.install_id, &m.key, &f.path);
+    if parked.exists() || (off.exists() && off_taken_by_other(state, m, f, &off)) {
+        parked
+    } else {
+        off
+    }
+}
+
+/// Whether the `.off` file at `off` is another switched-off mod's copy rather than `m`'s.
+fn off_taken_by_other(state: &InstallState, m: &InstalledMod, f: &FileRecord, off: &Path) -> bool {
+    let others: Vec<&FileRecord> = state
+        .mods
+        .values()
+        .filter(|o| o.key != m.key && !o.enabled)
+        .flat_map(|o| o.files.iter())
+        .filter(|g| lower(&g.path) == lower(&f.path))
+        .collect();
+    if others.is_empty() {
+        return false;
+    }
+    let sha = sha256_file(off).ok();
+    sha.as_deref() != Some(f.sha256.as_str())
+}
+
 /// Renames a mod's files to/from `.off`, checking each file's hash. Returns files left alone.
 fn toggle(tx: &mut Tx, roots: &Roots, m: &mut InstalledMod, enable: bool) -> Result<Vec<String>> {
     let mut skipped = vec![];
@@ -1408,23 +1467,43 @@ fn toggle(tx: &mut Tx, roots: &Roots, m: &mut InstalledMod, enable: bool) -> Res
     for f in &m.files {
         let on = f.path.resolve(roots);
         let off = off_path(&on);
-        let (from, to) = if enable { (&off, &on) } else { (&on, &off) };
-        if !from.exists() {
-            if !to.exists() {
-                skipped.push(f.path.to_string());
-            }
-            continue;
-        }
+        // When `.off` holds another mod's copy of the same file, this mod's copy is parked instead.
+        let parked = tx.parked(&m.key, &f.path);
         let keep = m.keep_on_update.iter().any(|k| lower(k) == lower(&f.path));
-        if !keep && sha256_file(from)? != f.sha256 {
-            skipped.push(f.path.to_string());
-            continue;
+        let ours = |p: &Path| -> Result<bool> { Ok(keep || sha256_file(p)? == f.sha256) };
+        if enable {
+            let from = if off.exists() && ours(&off)? {
+                Some(off)
+            } else if parked.exists() {
+                Some(parked)
+            } else {
+                None
+            };
+            let Some(from) = from else {
+                if !on.exists() {
+                    skipped.push(f.path.to_string());
+                }
+                continue;
+            };
+            if !ours(&from)? || on.exists() {
+                skipped.push(f.path.to_string());
+                continue;
+            }
+            tx.mv(&from, &on)?;
+        } else {
+            if !on.exists() {
+                if !off.exists() && !parked.exists() {
+                    skipped.push(f.path.to_string());
+                }
+                continue;
+            }
+            let to = if off.exists() { parked } else { off };
+            if !ours(&on)? || to.exists() {
+                skipped.push(f.path.to_string());
+                continue;
+            }
+            tx.mv(&on, &to)?;
         }
-        if to.exists() {
-            skipped.push(f.path.to_string());
-            continue;
-        }
-        tx.mv(from, to)?;
     }
     if enable {
         crate::ini::apply(tx, roots, &mut m.ini, true)?;
@@ -1450,27 +1529,6 @@ fn remove_files(
             continue;
         }
         let on = f.path.resolve(roots);
-        // Where this mod's file should be first, then the other name (a changed file that could not be
-        // renamed) unless another mod holds that name.
-        let held_by_other = |at_on: bool| {
-            state.mods.values().any(|o| {
-                o.key != m.key
-                    && o.enabled == at_on
-                    && o.files.iter().any(|g| lower(&g.path) == lower(&f.path))
-            })
-        };
-        let candidates = if m.enabled {
-            [(on.clone(), true), (off_path(&on), false)]
-        } else {
-            [(off_path(&on), false), (on.clone(), true)]
-        };
-        let Some(p) = candidates
-            .into_iter()
-            .find(|(p, at_on)| p.exists() && !held_by_other(*at_on))
-            .map(|(p, _)| p)
-        else {
-            continue;
-        };
         let rel = format!(
             "{}{}",
             if f.path.root == RootToken::Exe {
@@ -1480,6 +1538,44 @@ fn remove_files(
             },
             f.path.rel
         );
+        // A copy parked because `.off` was taken is only ever this mod's.
+        let parked = tx.parked(&m.key, &f.path);
+        if parked.exists() {
+            tx.trash(&parked, &format!("parked/{rel}"))?;
+            continue;
+        }
+        // Where this mod's file should be first, then the other name (a changed file that could not be
+        // renamed) unless another mod holds that name and the file is not this mod's copy.
+        let held_by_other = |p: &Path, at_on: bool| {
+            let others: Vec<&FileRecord> = state
+                .mods
+                .values()
+                .filter(|o| o.key != m.key && o.enabled == at_on)
+                .flat_map(|o| o.files.iter())
+                .filter(|g| lower(&g.path) == lower(&f.path))
+                .collect();
+            if others.is_empty() {
+                return false;
+            }
+            // Ours only when it has our hash and no other owner's.
+            let sha = sha256_file(p).ok();
+            sha.as_deref() != Some(f.sha256.as_str())
+                || others
+                    .iter()
+                    .any(|g| Some(g.sha256.as_str()) == sha.as_deref())
+        };
+        let candidates = if m.enabled {
+            [(on.clone(), true), (off_path(&on), false)]
+        } else {
+            [(off_path(&on), false), (on.clone(), true)]
+        };
+        let Some(p) = candidates
+            .into_iter()
+            .find(|(p, at_on)| p.exists() && !held_by_other(p, *at_on))
+            .map(|(p, _)| p)
+        else {
+            continue;
+        };
         if sha256_file(&p)? == f.sha256 {
             tx.trash(&p, &rel)?;
         } else {
@@ -1629,7 +1725,13 @@ fn deploy(
         let owned_on = other_owners.iter().any(|o| o.enabled);
         let owned_off = other_owners.iter().any(|o| !o.enabled);
         let on = p.to.resolve(roots);
-        let dst = if enabled { on.clone() } else { off_path(&on) };
+        let dst = if enabled {
+            on.clone()
+        } else if owned_off && off_path(&on).exists() {
+            tx.parked(&cm.key, &p.to)
+        } else {
+            off_path(&on)
+        };
         let hash = item
             .meta
             .file_hashes
@@ -1680,11 +1782,27 @@ fn deploy(
                     },
                     actual_rel.rel
                 );
+                let sha = sha256_file(&existing)?;
+                // A switched-off mod's own copy left under the name (an earlier clash over a shared
+                // name): it goes to that mod's parked place, not to the backups.
+                let parked_owner = other_owners
+                    .iter()
+                    .filter(|o| !o.enabled)
+                    .find(|o| {
+                        o.files
+                            .iter()
+                            .any(|g| lower(&g.path) == lower(&p.to) && g.sha256 == sha)
+                            && !parked_path(dirs, &state.install_id, &o.key, &p.to).exists()
+                    })
+                    .map(|o| o.key.clone());
+                if let Some(owner) = parked_owner {
+                    tx.mv(&existing, &tx.parked(&owner, &p.to))?;
+                    continue;
+                }
                 let dest = dirs
                     .backups()
                     .join(&state.install_id)
                     .join(stored.replace('/', std::path::MAIN_SEPARATOR_STR));
-                let sha = sha256_file(&existing)?;
                 tx.mv(&existing, &dest)?;
                 state.backups.push(BackupRecord {
                     original: actual_rel.clone(),

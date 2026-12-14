@@ -953,3 +953,160 @@ fn mod_lists_switch_sets_and_share() {
     );
     assert_eq!(snapshot(&w.root.join("builds")), before);
 }
+
+#[test]
+fn mods_that_ship_the_same_file_each_keep_their_copy() {
+    // Several mods ship their own ViceHook.dll; only one can be on, but every switched-off copy must
+    // survive and none may be taken for a stranger's file.
+    let mut w = World::new("vodka");
+    let z = w.root.join("zips");
+    for (id, body) in [
+        ("hook-a", "hook A"),
+        ("hook-b", "hook B"),
+        ("hook-c", "hook C"),
+    ] {
+        let a = zip(
+            &z.join(format!("{id}.zip")),
+            &[
+                ("mods/ViceHook.dll", body.as_bytes()),
+                (&format!("mods/{id}.asi"), b"plugin"),
+            ],
+        );
+        w.catalog.mods.push(entry(
+            id,
+            ModKind::Mod,
+            &["{mods}/ViceHook.dll"],
+            &[],
+            vec![version("1.0.0", a, &[("mods/**", "{mods}/")], &[])],
+        ));
+    }
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let mods = w.install.exe_dir().join("mods");
+    let hook = || fs::read_to_string(mods.join("ViceHook.dll")).ok();
+    let clean = || {
+        let r = w.engine.repair(t).unwrap();
+        assert!(r.problems.is_empty(), "{:?}", r.problems);
+    };
+    w.engine
+        .install(t, &w.catalog, "hook-a", None, &noop)
+        .unwrap();
+    for (id, other) in [("hook-b", "hook-a"), ("hook-c", "hook-b")] {
+        let plan = w.engine.plan_install(t, &w.catalog, id, None).unwrap();
+        w.engine
+            .apply(t, &w.catalog, &plan.steps, &[other.into()], &noop)
+            .unwrap();
+        clean();
+    }
+    assert_eq!(hook().as_deref(), Some("hook C"));
+    assert!(w.engine.state(t).unwrap().backups.is_empty());
+
+    w.engine
+        .set_enabled(t, "hook-c", false, false, &[])
+        .unwrap();
+    clean();
+    assert_eq!(hook(), None);
+
+    for (on, off) in [
+        ("hook-b", None),
+        ("hook-a", Some("hook-b")),
+        ("hook-c", Some("hook-a")),
+    ] {
+        if let Some(off) = off {
+            w.engine.set_enabled(t, off, false, false, &[]).unwrap();
+        }
+        w.engine.set_enabled(t, on, true, false, &[]).unwrap();
+        clean();
+        let want = format!("hook {}", on.chars().last().unwrap().to_ascii_uppercase());
+        assert_eq!(hook().as_deref(), Some(want.as_str()));
+    }
+
+    for id in ["hook-a", "hook-b", "hook-c"] {
+        w.engine.uninstall(t, id, false).unwrap();
+        clean();
+    }
+    assert!(!mods.join("ViceHook.dll").exists());
+    assert!(!mods.join("ViceHook.dll.off").exists());
+    let st = w.engine.state(t).unwrap();
+    assert!(st.backups.is_empty() && st.mods.is_empty());
+}
+
+#[test]
+fn fix_brings_back_copies_set_aside_by_an_earlier_clash() {
+    // State left by aVIary 0.1.5: two switched-off owners of one name, the second one's copy in the
+    // backups as if it were a stranger's file.
+    let mut w = World::new("vodka");
+    let z = w.root.join("zips");
+    for (id, body) in [("hook-a", "hook A"), ("hook-b", "hook B")] {
+        let a = zip(
+            &z.join(format!("{id}.zip")),
+            &[("ViceHook.dll", body.as_bytes())],
+        );
+        w.catalog.mods.push(entry(
+            id,
+            ModKind::Mod,
+            &["{mods}/ViceHook.dll"],
+            &[],
+            vec![version("1.0.0", a, &[("ViceHook.dll", "{mods}/")], &[])],
+        ));
+    }
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    let mods = w.install.exe_dir().join("mods");
+    w.engine
+        .install(t, &w.catalog, "hook-a", None, &noop)
+        .unwrap();
+    w.engine
+        .set_enabled(t, "hook-a", false, false, &[])
+        .unwrap();
+    w.engine
+        .install(t, &w.catalog, "hook-b", None, &noop)
+        .unwrap();
+    w.engine
+        .set_enabled(t, "hook-b", false, false, &[])
+        .unwrap();
+    // Make it look like the old clash: hook-b's parked copy went to the backups instead.
+    let home = w.root.join("aviary-home");
+    let parked: Vec<_> = walkdir::WalkDir::new(home.join("parked"))
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.path().to_path_buf())
+        .collect();
+    assert_eq!(parked.len(), 1);
+    let stored = "foreign/old/mods/ViceHook.dll";
+    let dest = home
+        .join("backups")
+        .join(&w.install.id)
+        .join("foreign/old/mods/ViceHook.dll");
+    fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    fs::rename(&parked[0], &dest).unwrap();
+    let sf = home.join("state").join(format!("{}.json", w.install.id));
+    let mut st: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&sf).unwrap()).unwrap();
+    st["backups"] = serde_json::json!([{
+        "original": "{mods}/ViceHook.dll",
+        "stored": stored,
+        "sha256": sha256_file(&dest).unwrap(),
+        "for_mod": "hook-a"
+    }]);
+    fs::write(&sf, serde_json::to_string(&st).unwrap()).unwrap();
+    let r = w.engine.repair(t).unwrap();
+    assert_eq!(r.problems.len(), 1);
+    assert_eq!(r.problems[0].key, "hook-b");
+    w.engine.fix(t, &w.catalog, "hook-b", &noop).unwrap();
+    assert!(w.engine.repair(t).unwrap().problems.is_empty());
+    assert!(w.engine.state(t).unwrap().backups.is_empty());
+    assert!(!dest.exists());
+    w.engine.set_enabled(t, "hook-b", true, false, &[]).unwrap();
+    assert_eq!(
+        fs::read_to_string(mods.join("ViceHook.dll")).unwrap(),
+        "hook B"
+    );
+}

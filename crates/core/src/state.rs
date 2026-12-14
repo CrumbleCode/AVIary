@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::config::write_json_atomic;
 use crate::error::{IoContext, Result};
 use crate::model::ModKind;
-use crate::paths::{DataDirs, TokenPath};
+use crate::paths::{DataDirs, RootToken, TokenPath};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FileRecord {
@@ -188,6 +188,30 @@ pub fn forget(dirs: &DataDirs, install_id: &str) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e).ctx(|| p.display().to_string()),
     }
+}
+
+/// Where a switched-off file of mod `key` is kept when its `.off` name is taken by another mod's copy
+/// of the same file (several mods ship their own `ViceHook.dll`): in aVIary's data folder, one place
+/// per mod, so every switched-off copy survives.
+pub fn parked_path(
+    dirs: &DataDirs,
+    install_id: &str,
+    key: &str,
+    p: &TokenPath,
+) -> std::path::PathBuf {
+    let mut out = dirs
+        .home
+        .join("parked")
+        .join(install_id)
+        .join(key.replace(['/', '\\', ':'], "~"))
+        .join(match p.root {
+            RootToken::Exe => "exe",
+            RootToken::Mods => "mods",
+        });
+    for seg in p.rel.split('/').filter(|s| !s.is_empty()) {
+        out.push(seg);
+    }
+    out
 }
 
 /// `<path>.off`: the name of a switched-off file.

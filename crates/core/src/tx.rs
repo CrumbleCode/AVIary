@@ -155,6 +155,11 @@ impl<'a> Tx<'a> {
         &self.j.id
     }
 
+    /// Where mod `key` keeps a switched-off copy of `p` when the `.off` name is taken.
+    pub fn parked(&self, key: &str, p: &crate::paths::TokenPath) -> PathBuf {
+        crate::state::parked_path(self.dirs, &self.j.install_id, key, p)
+    }
+
     /// Writes the header. Its `steps` stay empty: they live in the steps file.
     fn persist(&self) -> Result<()> {
         let header = Journal {
