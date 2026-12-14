@@ -98,7 +98,7 @@
     var groups = {};
     keys.forEach(function (k) { (groups[b[k]] = groups[b[k]] || []).push(buildNames[k] || k); });
     var label = { works: 'Works with ', untested: 'Not yet tested with ', broken: "Doesn't work with " };
-    Object.keys(groups).forEach(function (st) {
+    Object.keys(groups).filter(function (st) { return st !== 'untested'; }).forEach(function (st) {
       var names = groups[st], shown = limit && names.length > limit ? names.slice(0, limit).join(', ') + ' +' + (names.length - limit) : names.join(', ');
       box.appendChild(el('span', 'badge ' + (label[st] ? st : 'plain'), (label[st] || st + ': ') + shown));
     });
@@ -271,6 +271,7 @@
     var gh = el('a', 'btn btn-ghost', 'Source on GitHub'); gh.href = m.homepage || '#'; gh.rel = 'noopener'; side.appendChild(gh);
     var dl = el('dl');
     var row = function (k, val) { if (!val) return; dl.appendChild(el('dt', null, k)); dl.appendChild(el('dd', null, val)); };
+    row('Builds', Object.keys(v.builds || {}).map(function (b) { return buildNames[b] || b; }).join(', '));
     row('Category', (m.category || []).map(function (c) { return CATS[c] || c; }).join(', '));
     row('Needs', (m.requires || []).map(function (r) { return (byId[r.id] ? byId[r.id].name : r.id) + (r.min ? ' ' + r.min + '+' : ''); }).join(', '));
     row("Can't run with", (m.conflicts || []).map(function (c) { return byId[c] ? byId[c].name : c; }).join(', '));

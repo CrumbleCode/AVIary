@@ -43,7 +43,7 @@ const badges = (m, limit) => {
   const b = latest(m).builds || {}
   const groups = {}
   for (const [k, st] of Object.entries(b)) (groups[st] ||= []).push(buildNames[k] || k)
-  return '<div class="badges">' + Object.entries(groups).map(([st, names]) => {
+  return '<div class="badges">' + Object.entries(groups).filter(([st]) => st !== 'untested').map(([st, names]) => {
     const shown = limit && names.length > limit ? `${names.slice(0, limit).join(', ')} +${names.length - limit}` : names.join(', ')
     return `<span class="badge ${statusLabel[st] ? st : 'plain'}">${esc((statusLabel[st] || st + ': ') + shown)}</span>`
   }).join('') + '</div>'
