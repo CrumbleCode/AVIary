@@ -64,9 +64,9 @@
 <aside class="toc" aria-label="On this page">
   <p class="mono toc-title">on this page</p>
   <a href="#download">Download</a>
+  <a href="#mods">Available mods</a>
   <a href="#features">What it does</a>
   <a href="#demos">In action</a>
-  <a href="#mods">Available mods</a>
   <a href="#safety">Is it safe?</a>
   <a href="#modders">Add your mod</a>
   <a href="#faq">FAQ</a>
@@ -88,11 +88,26 @@
     <p class="dl-meta mono" id="dlMeta">Windows 10/11, 64-bit · installer</p>
   </div>
   <p class="small muted">Free, MIT licensed, no account. Older versions are on the <a href="https://github.com/CrumbleCode/aVIary/releases">releases page</a>. Once installed, the app updates itself.</p>
+</section>
 
-  <figure class="shot">
-    <a href="img/discover.webp" data-lightbox data-caption="Discover: mods that can't run on your build are hidden."><img src="img/discover.webp" alt="The Discover tab in aVIary, showing a featured mod and a grid of mods" width="1440" height="900"></a>
-    <figcaption>The Discover tab. Mods that can't run on your build are hidden.</figcaption>
-  </figure>
+<section id="mods">
+  <h2><a href="#mods">#</a> Available mods <span class="count mono" id="modCount"></span></h2>
+  <p>Same list the app uses, loaded live from <a href="https://github.com/CrumbleCode/aVIary-registry">aVIary-registry</a>. Everything in it has its source on GitHub and was looked at by a person before it went in.</p>
+  <div class="feature" id="featured"><!-- featured --><!-- /featured --></div>
+  <div class="dtools">
+    <input type="search" id="q" placeholder="Search mods" aria-label="Search mods">
+    <select id="build" aria-label="Build"><option value="">Any build</option></select>
+    <select id="sort" aria-label="Sort">
+      <option value="popular">Popular</option>
+      <option value="new">New</option>
+      <option value="updated">Recently updated</option>
+      <option value="name">A–Z</option>
+    </select>
+  </div>
+  <div class="chips" id="cats" role="group" aria-label="Category"><button type="button" class="chip on" data-cat="" aria-pressed="true">All</button></div>
+  <ul class="grid" id="modGrid"><!-- mods --><li class="muted">Loading the list…</li><!-- /mods --></ul>
+  <nav class="pager" id="pager" aria-label="Pages of the mod list" hidden></nav>
+  <p class="small muted" id="listMeta"></p>
 </section>
 
 <section id="features">
@@ -190,31 +205,12 @@
   </div>
 
   <div class="thumbs">
+    <a href="img/discover.webp" data-lightbox data-caption="Discover: mods that can't run on your build are hidden."><img src="img/discover.webp" alt="The Discover tab in aVIary, showing a featured mod and a grid of mods" width="1440" height="900" loading="lazy"><span>Discover</span></a>
     <a href="img/modpage.webp" data-lightbox data-caption="A mod page: how to use it, what it needs, version picker and install link."><img src="img/modpage.webp" alt="Mod page with version picker" width="1440" height="900" loading="lazy"><span>Mod page</span></a>
     <a href="img/mymods.webp" data-lightbox data-caption="My mods: mod lists, on/off switches and updates."><img src="img/mymods.webp" alt="My mods with mod lists" width="1440" height="900" loading="lazy"><span>My mods</span></a>
     <a href="img/share.webp" data-lightbox data-caption="Sharing a mod list as a code or a link."><img src="img/share.webp" alt="Sharing a mod list" width="1440" height="900" loading="lazy"><span>Sharing a list</span></a>
     <a href="img/characters.webp" data-lightbox data-caption="The Characters category."><img src="img/characters.webp" alt="Characters category" width="1440" height="900" loading="lazy"><span>Categories</span></a>
   </div>
-</section>
-
-<section id="mods">
-  <h2><a href="#mods">#</a> Available mods <span class="count mono" id="modCount"></span></h2>
-  <p>Same list the app uses, loaded live from <a href="https://github.com/CrumbleCode/aVIary-registry">aVIary-registry</a>. Everything in it has its source on GitHub and was looked at by a person before it went in.</p>
-  <div class="feature" id="featured"><!-- featured --><!-- /featured --></div>
-  <div class="dtools">
-    <input type="search" id="q" placeholder="Search mods" aria-label="Search mods">
-    <select id="build" aria-label="Build"><option value="">Any build</option></select>
-    <select id="sort" aria-label="Sort">
-      <option value="popular">Popular</option>
-      <option value="new">New</option>
-      <option value="updated">Recently updated</option>
-      <option value="name">A–Z</option>
-    </select>
-  </div>
-  <div class="chips" id="cats" role="group" aria-label="Category"><button type="button" class="chip on" data-cat="" aria-pressed="true">All</button></div>
-  <ul class="grid" id="modGrid"><!-- mods --><li class="muted">Loading the list…</li><!-- /mods --></ul>
-  <nav class="pager" id="pager" aria-label="Pages of the mod list" hidden></nav>
-  <p class="small muted" id="listMeta"></p>
 </section>
 
 <section id="safety">

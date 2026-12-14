@@ -73,7 +73,7 @@ figcaption { font-size: 14px; color: var(--text-3); margin-top: 8px; }
 .demos { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .demo { margin: 0; }
 .stage { position: relative; height: 320px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); display: grid; place-items: center; padding: 16px; overflow: hidden; font-size: 14px; }
-.thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 22px; }
+.thumbs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 22px; }
 .thumbs a { color: var(--text-2); text-decoration: none; font-size: 13px; }
 .thumbs a:hover { color: var(--text); }
 .thumbs img { display: block; border: 1px solid var(--line-2); border-radius: 6px; margin-bottom: 4px; }
