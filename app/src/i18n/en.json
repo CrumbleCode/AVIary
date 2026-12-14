@@ -228,6 +228,7 @@
   },
   "errors": {
     "game_running": "Your game is still open. Close it first, then we'll continue.",
+    "game_running_named": "Your game is still open ({{names}}). Close it first, the launcher too, then try again.",
     "network": "We can't fetch the mod list right now. Your installed mods keep working.",
     "download_corrupt": "The download was damaged or has changed. Nothing was installed.",
     "bad_signature": "We couldn't verify the mod list, so we're not using it.",

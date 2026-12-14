@@ -17,7 +17,12 @@ export function ErrorBox({
 }) {
   const { t } = useTranslation()
   const [details, setDetails] = useState(false)
-  const message = t(`errors.${error.kind}`, { defaultValue: t('errors.other') })
+  // "the game is running: vodka-launcher.exe, vodka.exe": name the programs, since a launcher left
+  // open in the tray counts too and is easy to miss.
+  const running = error.kind === 'game_running' ? error.detail.split('running: ')[1]?.trim() : undefined
+  const message = running
+    ? t('errors.game_running_named', { names: running })
+    : t(`errors.${error.kind}`, { defaultValue: t('errors.other') })
   return (
     <div className={compact ? 'error-box compact' : 'error-box'} role="alert">
       {!compact && <ErrorIcon />}

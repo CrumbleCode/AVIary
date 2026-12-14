@@ -87,7 +87,8 @@ function Shell() {
   const mods = Object.values(installed.data?.state.mods ?? {})
   const catalog = useCatalog(!!installed.data)
   const updates = (catalog.data?.mods ?? []).filter((m) => modStatus(m, installed.data) === 'update').length
-  const onCount = mods.filter((m) => m.enabled).length
+  // Files placed by hand (e.g. a mod you are making yourself) count as well.
+  const onCount = mods.filter((m) => m.enabled).length + (installed.data?.foreign ?? []).filter((f) => f.enabled).length
   const safe = !!installed.data?.state.safe_mode
 
   const startGame = async () => {

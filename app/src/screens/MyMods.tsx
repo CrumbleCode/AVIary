@@ -77,14 +77,14 @@ export function MyMods({
 
       {(mods.length > 0 || importText) && <ModLists importText={importText} onImportShown={onImportShown} />}
 
-      {mods.length > 0 && (
+      {mods.length + data.foreign.length > 0 && (
         <div className="stat-row">
           <div className="stat">
-            <b>{mods.length}</b>
+            <b>{mods.length + data.foreign.length}</b>
             <span>{t('mymods.stats_total')}</span>
           </div>
           <div className="stat">
-            <b>{mods.filter((m) => m.enabled).length}</b>
+            <b>{mods.filter((m) => m.enabled).length + data.foreign.filter((f) => f.enabled).length}</b>
             <span>{t('mymods.stats_on')}</span>
           </div>
           <div className="stat">
