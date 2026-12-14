@@ -40,7 +40,8 @@ enum Cmd {
         community: bool,
     },
     /// Fill in screenshots from each mod's GitHub README (entries without images only, unless
-    /// --force). Badges, logos and icons are skipped.
+    /// --force). Badges, logos and icons are skipped. When the README shows none, pictures
+    /// stored in the repository are used: a banner or cover first, then screenshots.
     Images {
         #[arg(default_value = ".")]
         registry: PathBuf,
@@ -327,6 +328,89 @@ fn readme_images(md: &str, owner: &str, repo: &str, branch: &str) -> Vec<String>
         .collect()
 }
 
+/// Pictures stored in the repository itself, for mods whose README shows none: one banner or
+/// cover first, then screenshots. Icons, logos, fonts and the mod's own in-game files are skipped.
+fn tree_images(files: &[(String, u64)], owner: &str, repo: &str, branch: &str) -> Vec<String> {
+    const SHOT: &[&str] = &[
+        "screenshot",
+        "screen",
+        "shot",
+        "preview",
+        "gallery",
+        "showcase",
+        "demo",
+        "menu",
+        "ingame",
+        "in-game",
+    ];
+    const BANNER: &[&str] = &["banner", "cover", "hero", "header", "social"];
+    const SKIP: &[&str] = &[
+        "icon",
+        "logo",
+        "emote",
+        "avatar",
+        "badge",
+        "favicon",
+        "button",
+        "thumb",
+        "glyph",
+        "font",
+        "sprite",
+        "texture",
+        "cursor",
+        "char_",
+        "pricedown",
+        "sponsor",
+        "kofi",
+        "ko-fi",
+        "paypal",
+        "discord",
+    ];
+    // Folders a mod ships into the game; pictures there are its own assets, not screenshots.
+    const GAME_DIRS: &[&str] = &[
+        "data/",
+        "mods/",
+        "plugins/",
+        "scripts/",
+        "bin/",
+        "src/",
+        "examples/",
+        "tools/",
+        "fonts/",
+        "icons/",
+        "node_modules/",
+    ];
+    let (mut banners, mut shots) = (vec![], vec![]);
+    for (path, size) in files {
+        let l = path.to_lowercase();
+        let name = l.rsplit('/').next().unwrap_or_default();
+        let picture = [".png", ".jpg", ".jpeg", ".webp", ".gif"]
+            .iter()
+            .any(|e| name.ends_with(e));
+        if !picture || !(4_000..8_000_000).contains(size) || SKIP.iter().any(|w| name.contains(w)) {
+            continue;
+        }
+        if GAME_DIRS
+            .iter()
+            .any(|d| l.starts_with(d) || l.contains(&format!("/{d}")))
+        {
+            continue;
+        }
+        let url = format!(
+            "https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{}",
+            path.replace(' ', "%20")
+        );
+        if SHOT.iter().any(|w| name.contains(w)) || l.contains("screenshots/") {
+            shots.push(url);
+        } else if BANNER.iter().any(|w| name.contains(w)) {
+            banners.push(url);
+        }
+    }
+    banners.truncate(1);
+    banners.extend(shots);
+    banners
+}
+
 /// See `Cmd::Images`.
 fn images_cmd(dir: &Path, only: Option<&str>, force: bool, max: usize) -> Res<()> {
     #[derive(Deserialize)]
@@ -358,9 +442,30 @@ fn images_cmd(dir: &Path, only: Option<&str>, force: bool, max: usize) -> Res<()
             Some("application/vnd.github.raw"),
         ) {
             Ok(b) => String::from_utf8_lossy(&b).to_string(),
-            Err(_) => continue,
+            Err(_) => String::new(),
         };
         let mut imgs = readme_images(&md, &owner, &repo, &info.default_branch);
+        if imgs.is_empty() {
+            #[derive(Deserialize)]
+            struct Tree {
+                tree: Vec<Node>,
+            }
+            #[derive(Deserialize)]
+            struct Node {
+                path: String,
+                #[serde(default)]
+                size: u64,
+            }
+            let url = format!(
+                "https://api.github.com/repos/{owner}/{repo}/git/trees/{}?recursive=1",
+                info.default_branch
+            );
+            if let Ok(t) = gh_json::<Tree>(&http, &url) {
+                let files: Vec<(String, u64)> =
+                    t.tree.into_iter().map(|n| (n.path, n.size)).collect();
+                imgs = tree_images(&files, &owner, &repo, &info.default_branch);
+            }
+        }
         // Only links that answer with an image.
         imgs.retain(|u| {
             http.get(u, &[], None)
@@ -1351,6 +1456,31 @@ fn watch(dir: &Path) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repository_pictures_put_a_banner_first_and_skip_game_assets() {
+        let f = |p: &str| (p.to_string(), 50_000u64);
+        let files = vec![
+            f("art/banner-1280x720.png"),
+            f("art/gallery-1-guard.png"),
+            f("art/icon-256.png"),
+            f("data/Mod/ui/banner.png"),
+            f("images/screenshot 1.png"),
+            f("docs/cover.png"),
+            f("README.md"),
+            ("screenshots/tiny.png".to_string(), 100),
+        ];
+        let got = tree_images(&files, "o", "r", "main");
+        let base = "https://raw.githubusercontent.com/o/r/main/";
+        assert_eq!(
+            got,
+            vec![
+                format!("{base}art/banner-1280x720.png"),
+                format!("{base}art/gallery-1-guard.png"),
+                format!("{base}images/screenshot%201.png"),
+            ]
+        );
+    }
 
     #[test]
     fn flags_password_and_external_hosts() {
