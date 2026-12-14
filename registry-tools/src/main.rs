@@ -133,6 +133,9 @@ enum Cmd {
         /// Compare two zips instead (old new).
         #[arg(long, num_args = 2)]
         diff: Option<Vec<PathBuf>>,
+        /// Mark every version of a mod whose repository is gone as unavailable, in its file.
+        #[arg(long)]
+        mark_gone: bool,
     },
 }
 
@@ -230,13 +233,17 @@ fn run(cli: Cli) -> Res<()> {
             repo,
             json,
         } => scout(&registry, since.as_deref(), &repo, json.as_deref()),
-        Cmd::Watch { registry, diff } => match diff {
+        Cmd::Watch {
+            registry,
+            diff,
+            mark_gone,
+        } => match diff {
             Some(z) => {
                 let d = listing_diff(&z[0], &z[1])?;
                 print!("{}", d.markdown());
                 Ok(())
             }
-            None => watch(&registry),
+            None => watch(&registry, mark_gone),
         },
     }
 }
@@ -811,6 +818,15 @@ fn build_index(dir: &Path, out: &Path, stats: bool) -> Res<()> {
     }
     let http = Net::new().map_err(err)?;
     let mut mods: Vec<ModEntry> = reg.mods.into_iter().map(|(_, m)| m).collect();
+    // A mod with no downloadable version left (its repo is gone) is not offered any more. Players
+    // who have it keep it: the app manages installed mods from its own records.
+    mods.retain(|m| {
+        let keep = m.versions.iter().any(|v| v.available);
+        if !keep {
+            println!("{}: left out, no version available", m.id);
+        }
+        keep
+    });
     if stats {
         for m in mods.iter_mut() {
             if let Some((o, r)) = github_owner_repo(&m.homepage) {
@@ -1449,19 +1465,58 @@ fn listing_diff(old: &Path, new: &Path) -> Res<ListingDiff> {
     Ok(d)
 }
 
-fn watch(dir: &Path) -> Res<()> {
+/// A repository answer that means the mod can no longer be downloaded: deleted, made private
+/// (both 404) or taken down (451).
+fn repo_gone(e: &str) -> bool {
+    e.contains("not found") || e.contains("HTTP 451")
+}
+
+fn watch(dir: &Path, mark_gone: bool) -> Res<()> {
     let reg = load_registry(dir)?;
     let http = Net::new().map_err(err)?;
     let mut found = 0;
-    for (_, m) in &reg.mods {
+    for (path, m) in &reg.mods {
         let Some((o, r)) = github_owner_repo(&m.homepage) else {
             continue;
         };
-        match gh_json::<GhRelease>(
+        if !m.versions.iter().any(|v| v.available) {
+            continue; // already marked
+        }
+        match gh_get(
             &http,
-            &format!("https://api.github.com/repos/{o}/{r}/releases/latest"),
+            &format!("https://api.github.com/repos/{o}/{r}"),
+            None,
         ) {
-            Ok(rel) => {
+            Ok(_) => {}
+            Err(e) if repo_gone(&e) => {
+                found += 1;
+                if mark_gone {
+                    let mut e = m.clone();
+                    for v in e.versions.iter_mut() {
+                        v.available = false;
+                    }
+                    fs::write(path, serde_json::to_string_pretty(&e).map_err(err)? + "\n")
+                        .map_err(err)?;
+                    println!("{}: repo gone, marked unavailable", m.id);
+                } else {
+                    println!("{}: repo gone (mark unavailable)", m.id);
+                }
+                continue;
+            }
+            Err(e) => {
+                eprintln!("{}: {e}", m.id);
+                continue;
+            }
+        }
+        // Newest release, prereleases included (some mods only publish those).
+        match gh_json::<Vec<GhRelease>>(
+            &http,
+            &format!("https://api.github.com/repos/{o}/{r}/releases?per_page=1"),
+        ) {
+            Ok(rels) => {
+                let Some(rel) = rels.into_iter().next() else {
+                    continue;
+                };
                 let tag = rel.tag_name.trim_start_matches('v');
                 if !m
                     .versions
@@ -1477,14 +1532,11 @@ fn watch(dir: &Path) -> Res<()> {
                     );
                 }
             }
-            Err(e) if e.contains("not found") => {
-                println!("{}: repo or release gone (mark unavailable)", m.id)
-            }
             Err(e) => eprintln!("{}: {e}", m.id),
         }
     }
     if found == 0 {
-        println!("no new releases");
+        println!("nothing new");
     }
     Ok(())
 }
