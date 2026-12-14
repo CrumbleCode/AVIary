@@ -2,10 +2,11 @@
 //! that points at it. Nothing outside `<dir>` is touched.
 //!
 //! ```text
-//! cargo run -p aviary-core --example demo_world -- <dir> [--fresh]
+//! cargo run -p aviary-core --example demo_world -- <dir> [--fresh] [--index <index.json>]
 //! ```
 //! Then start a debug build of the app with the printed `AVIARY_HOME` and `AVIARY_OFFICIAL_KEY`.
-//! `--fresh` leaves the game unregistered so the first-run wizard shows.
+//! `--fresh` leaves the game unregistered so the first-run wizard shows. `--index` signs a copy of a
+//! real mod list (such as the published one) instead of the small made-up list, for screenshots.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -143,8 +144,17 @@ fn entry(dir: &Path, m: &M) -> ModEntry {
 
 fn main() {
     let mut args = std::env::args().skip(1);
-    let root = PathBuf::from(args.next().expect("usage: demo_world <dir> [--fresh]"));
-    let fresh = args.any(|a| a == "--fresh");
+    let root = PathBuf::from(
+        args.next()
+            .expect("usage: demo_world <dir> [--fresh] [--index <file>]"),
+    );
+    let rest: Vec<String> = args.collect();
+    let fresh = rest.iter().any(|a| a == "--fresh");
+    let real_index = rest
+        .iter()
+        .position(|a| a == "--index")
+        .and_then(|i| rest.get(i + 1))
+        .map(|f| fs::read_to_string(f).expect("read --index file"));
     if root.exists() {
         aviary_core::archive::remove_tree(&root).unwrap();
     }
@@ -257,11 +267,14 @@ fn main() {
     let entries: Vec<ModEntry> = mods.iter().map(|m| entry(&assets, m)).collect();
 
     let (sk, pk) = crypto::generate_keypair();
-    let index = Index {
-        schema: 1,
-        generated: "2026-12-12T00:00:00Z".into(),
-        builds: aviary_core::catalog::default_builds(),
-        mods: entries,
+    let index = match real_index {
+        Some(json) => serde_json::from_str::<Index>(&json).expect("--index is not a mod list"),
+        None => Index {
+            schema: 1,
+            generated: "2026-12-12T00:00:00Z".into(),
+            builds: aviary_core::catalog::default_builds(),
+            mods: entries,
+        },
     };
     aviary_core::catalog::write_signed_index(&index, &sk, &root.join("registry")).unwrap();
 
