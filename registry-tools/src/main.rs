@@ -546,6 +546,26 @@ fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
                 continue;
             }
         };
+        // A repository that moved (renamed or handed to an organisation): GitHub redirects, but its
+        // downloads now live under another name than the homepage. A curator updates the entry.
+        let home = format!("github.com/{}/{}/", owner, repo).to_lowercase();
+        if let Some(moved) = releases
+            .iter()
+            .flat_map(|r| r.assets.iter())
+            .map(|a| a.browser_download_url.to_lowercase())
+            .find(|u| u.contains("github.com/") && !u.contains(&home))
+        {
+            let to = moved
+                .split("github.com/")
+                .nth(1)
+                .map(|r| r.split('/').take(2).collect::<Vec<_>>().join("/"))
+                .unwrap_or_default();
+            println!(
+                "{}: new release needs a curator (the repository moved to {to}; update the homepage)",
+                m.id
+            );
+            continue;
+        }
         let base_pre = base.version.contains('-');
         let base_name = base
             .asset
