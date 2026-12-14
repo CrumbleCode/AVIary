@@ -33,6 +33,6 @@
 
 Add one JSON file to https://github.com/CrumbleCode/aVIary-registry by pull request, or use the "Submit a mod" issue form. Requirements: source on GitHub, a release with a zip, and a license. New GitHub releases are picked up by a bot within a day and reviewed. Install link for a README: https://aviary.at/open/?mod=YOUR-MOD-ID
 
-## Mods in the list
+## Available mods
 
 <!-- mods -->

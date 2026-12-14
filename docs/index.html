@@ -66,7 +66,7 @@
   <a href="#download">Download</a>
   <a href="#features">What it does</a>
   <a href="#demos">In action</a>
-  <a href="#mods">Mods in the list</a>
+  <a href="#mods">Available mods</a>
   <a href="#safety">Is it safe?</a>
   <a href="#modders">Add your mod</a>
   <a href="#faq">FAQ</a>
@@ -198,19 +198,21 @@
 </section>
 
 <section id="mods">
-  <h2><a href="#mods">#</a> Mods in the list <span class="count mono" id="modCount"></span></h2>
+  <h2><a href="#mods">#</a> Available mods <span class="count mono" id="modCount"></span></h2>
   <p>Same list the app uses, loaded live from <a href="https://github.com/CrumbleCode/aVIary-registry">aVIary-registry</a>. Everything in it has its source on GitHub and was looked at by a person before it went in. "Not yet tested" means nobody has confirmed that version on that build, not that it's broken.</p>
-  <div class="filters">
+  <div class="feature" id="featured"><!-- featured --><!-- /featured --></div>
+  <div class="dtools">
     <input type="search" id="q" placeholder="Search mods" aria-label="Search mods">
-    <select id="cat" aria-label="Category"><option value="">All categories</option></select>
     <select id="build" aria-label="Build"><option value="">Any build</option></select>
+    <select id="sort" aria-label="Sort">
+      <option value="popular">Popular</option>
+      <option value="new">New</option>
+      <option value="updated">Recently updated</option>
+      <option value="name">A–Z</option>
+    </select>
   </div>
-  <div class="table-wrap">
-    <table class="mods">
-      <thead><tr><th>Mod</th><th>What it does</th><th>Builds</th><th><span class="sr">Open</span></th></tr></thead>
-      <tbody id="modRows"><!-- mods --><tr><td colspan="4" class="muted">Loading the list…</td></tr><!-- /mods --></tbody>
-    </table>
-  </div>
+  <div class="chips" id="cats" role="group" aria-label="Category"><button type="button" class="chip on" data-cat="" aria-pressed="true">All</button></div>
+  <ul class="grid" id="modGrid"><!-- mods --><li class="muted">Loading the list…</li><!-- /mods --></ul>
   <nav class="pager" id="pager" aria-label="Pages of the mod list" hidden></nav>
   <p class="small muted" id="listMeta"></p>
 </section>
@@ -275,6 +277,11 @@
   <button type="button" class="lb-btn lb-close" data-lb="close" aria-label="Close">✕</button>
   <button type="button" class="lb-btn lb-prev" data-lb="prev" aria-label="Previous screenshot">‹</button>
   <button type="button" class="lb-btn lb-next" data-lb="next" aria-label="Next screenshot">›</button>
+</dialog>
+
+<dialog class="modview" id="modView" aria-labelledby="mvName">
+  <div class="mv-inner" id="mvBody"></div>
+  <button type="button" class="lb-btn mv-close" data-mv="close" aria-label="Close">✕</button>
 </dialog>
 
 <script src="assets/site.js"></script>

@@ -1,4 +1,4 @@
-// aVIary site: live mod table, latest release + changelog, the four small demos.
+// aVIary site: live mod list (Discover), latest release + changelog, the four small demos.
 // No cookies or analytics. Requests: the public mod list (raw.githubusercontent.com)
 // and the public releases of the app (api.github.com).
 (function () {
@@ -62,86 +62,135 @@
     })
     .catch(function () { /* the static links stay */ });
 
-  // ---- mod table ----
+  // ---- available mods: a Discover screen like the app's ----
   var CATS = { gameplay: 'Gameplay', characters: 'Characters', vehicles: 'Vehicles', music: 'Music & radio', camera: 'Camera', coop: 'Co-op', menus: 'Trainers', tools: 'Tools' };
-  var mods = [], buildNames = {};
+  var GLOWS = ['#5cb8ff', '#9b7bff', '#ffb547', '#3ddc97', '#2ee6d6'];
+  var IMG_HOSTS = ['https://raw.githubusercontent.com/', 'https://user-images.githubusercontent.com/'];
+  var mods = [], byId = {}, buildNames = {}, cat = '', PER_PAGE = 12, page = 0;
+
+  function latest(m) { return (m.versions || []).filter(function (v) { return v.available !== false; })[0] || (m.versions || [])[0] || {}; }
+  function images(m) { return (m.images || []).filter(function (u) { return IMG_HOSTS.some(function (h) { return u.indexOf(h) === 0; }); }); }
+  function en(t) { return (t && (t.en || t[Object.keys(t)[0]])) || ''; }
+  function score(m) { return (m.downloads || 0) + 15 * (m.stars || 0); }
+  function created(m) { return m.repo_created || (m.versions || []).map(function (v) { return v.released || ''; }).sort()[0] || ''; }
+  function compact(n) { return n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k' : String(n); }
+  function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
+
+  // Artwork for mods without screenshots: a soft two-tone glow over a fine grid with the initial.
+  function art(name) {
+    var h = hash(name), x = 20 + (h % 50), box = el('div', 'art');
+    box.setAttribute('aria-hidden', 'true');
+    var g1 = el('div', 'art-glow'); g1.style.background = 'var(--acc)'; g1.style.left = (x - 30) + '%'; g1.style.top = '-20%';
+    var g2 = el('div', 'art-glow'); g2.style.background = GLOWS[h % GLOWS.length]; g2.style.right = (x - 40) + '%'; g2.style.bottom = '-35%'; g2.style.opacity = '.4';
+    box.appendChild(g1); box.appendChild(g2); box.appendChild(el('div', 'art-grid'));
+    box.appendChild(el('span', 'art-glyph', name.replace(/[^A-Za-z0-9]/g, '').slice(0, 1).toUpperCase() || '?'));
+    return box;
+  }
+  function picture(m, cls) {
+    var src = images(m)[0];
+    if (!src) return art(m.name || '?');
+    var i = el('img', cls); i.src = src; i.alt = ''; i.loading = 'lazy'; i.decoding = 'async';
+    i.onerror = function () { i.replaceWith(art(m.name || '?')); };
+    return i;
+  }
+  function badges(m, limit) {
+    var box = el('div', 'badges'), b = latest(m).builds || {}, keys = Object.keys(b);
+    var groups = {};
+    keys.forEach(function (k) { (groups[b[k]] = groups[b[k]] || []).push(buildNames[k] || k); });
+    var label = { works: 'Works with ', untested: 'Not yet tested with ', broken: "Doesn't work with " };
+    Object.keys(groups).forEach(function (st) {
+      var names = groups[st], shown = limit && names.length > limit ? names.slice(0, limit).join(', ') + ' +' + (names.length - limit) : names.join(', ');
+      box.appendChild(el('span', 'badge ' + (label[st] ? st : 'plain'), (label[st] || st + ': ') + shown));
+    });
+    return box;
+  }
+  function openLink(m, cls, text) { var a = el('a', cls, text || 'Open in aVIary'); a.href = 'open/?mod=' + encodeURIComponent(m.id); return a; }
+
+  function card(m) {
+    var li = el('li'), c = el('article', 'card'), v = latest(m);
+    var open = el('button', 'card-open'); open.type = 'button'; open.setAttribute('aria-label', 'About ' + m.name);
+    open.appendChild(picture(m, 'card-img'));
+    open.addEventListener('click', function () { showMod(m.id); });
+    var body = el('div', 'card-body');
+    var t = el('button', 'card-title', m.name); t.type = 'button'; t.addEventListener('click', function () { showMod(m.id); });
+    body.appendChild(t);
+    body.appendChild(el('span', 'by', 'by ' + (m.author || '?') + (v.version ? ' · ' + v.version : '') + (m.kind === 'framework' ? ' · framework' : '')));
+    body.appendChild(el('p', 'sum', en(m.summary)));
+    body.appendChild(badges(m, 2));
+    var foot = el('div', 'card-foot');
+    foot.appendChild(el('span', 'stat', m.downloads ? compact(m.downloads) + ' downloads' : ''));
+    foot.appendChild(openLink(m, 'btn btn-acc sm', 'Install'));
+    c.appendChild(open); c.appendChild(body); c.appendChild(foot); li.appendChild(c);
+    return li;
+  }
+
+  // The featured mod: one of the five most popular mods with a picture, a different one each day.
+  function featured() {
+    var top = mods.filter(function (m) { return images(m).length; }).slice(0, 5);
+    var box = $('#featured'); box.textContent = '';
+    if (!top.length) return;
+    var m = top[Math.floor(Date.now() / 864e5) % top.length];
+    var a = el('div', 'feature-art'); a.appendChild(picture(m)); box.appendChild(a);
+    var b = el('div', 'feature-body');
+    b.appendChild(el('span', 'eyebrow', 'Featured'));
+    b.appendChild(el('h3', null, m.name));
+    b.appendChild(el('p', null, en(m.summary)));
+    b.appendChild(badges(m, 3));
+    var row = el('div', 'actions');
+    row.appendChild(openLink(m, 'btn btn-acc', 'Install'));
+    var view = el('button', 'btn btn-ghost', 'View →'); view.type = 'button'; view.addEventListener('click', function () { showMod(m.id); });
+    row.appendChild(view); b.appendChild(row); box.appendChild(b);
+  }
+
   fetch('https://raw.githubusercontent.com/CrumbleCode/aVIary-registry/published/index.json')
     .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
     .then(function (idx) {
       (idx.builds || []).forEach(function (b) { buildNames[b.id] = b.name; });
-      mods = (idx.mods || []).slice().sort(function (a, b) {
-        return (b.downloads || 0) + 15 * (b.stars || 0) - (a.downloads || 0) - 15 * (a.stars || 0);
-      });
+      mods = (idx.mods || []).slice().sort(function (a, b) { return score(b) - score(a) || a.name.localeCompare(b.name); });
+      mods.forEach(function (m) { byId[m.id] = m; });
       $('#modCount').textContent = mods.length + ' mods';
       var cats = {};
       mods.forEach(function (m) { (m.category || []).forEach(function (c) { cats[c] = 1; }); });
       Object.keys(CATS).filter(function (c) { return cats[c]; }).forEach(function (c) {
-        var o = el('option', null, CATS[c]); o.value = c; $('#cat').appendChild(o);
+        var b = el('button', 'chip', CATS[c]); b.type = 'button'; b.setAttribute('data-cat', c); b.setAttribute('aria-pressed', 'false');
+        $('#cats').appendChild(b);
       });
       Object.keys(buildNames).forEach(function (b) {
         var o = el('option', null, buildNames[b]); o.value = b; $('#build').appendChild(o);
       });
-      if (idx.generated) $('#listMeta').textContent = 'List last published ' + fmtDate(idx.generated) + '. Click a name to go to the mod\'s GitHub.';
+      if (idx.generated) $('#listMeta').textContent = 'List last published ' + fmtDate(idx.generated) + '.';
+      featured();
       render();
+      fromHash();
     })
     .catch(function () {
-      var tb = $('#modRows'); tb.textContent = '';
-      var tr = el('tr'), td = el('td', 'muted');
-      td.colSpan = 4;
-      td.appendChild(document.createTextNode('Couldn\'t load the list right now. It\'s also on '));
+      var g = $('#modGrid'); g.textContent = '';
+      var li = el('li', 'muted');
+      li.appendChild(document.createTextNode('Couldn\'t load the list right now. It\'s also on '));
       var a = el('a', null, 'GitHub'); a.href = 'https://github.com/CrumbleCode/aVIary-registry/tree/main/mods';
-      td.appendChild(a); tr.appendChild(td); tb.appendChild(tr);
+      li.appendChild(a); g.appendChild(li);
     });
-
-  function latest(m) { return (m.versions || []).filter(function (v) { return v.available !== false; })[0] || (m.versions || [])[0] || {}; }
-
-  var PER_PAGE = 10, page = 0;
 
   function render() {
-    var q = $('#q').value.trim().toLowerCase(), cat = $('#cat').value, build = $('#build').value;
-    var tb = $('#modRows');
-    tb.textContent = '';
+    var q = $('#q').value.trim().toLowerCase(), build = $('#build').value, sort = $('#sort').value;
     var hits = mods.filter(function (m) {
-      var builds = Object.keys(latest(m).builds || {});
-      var sum = (m.summary && m.summary.en) || '';
-      if (q && (m.name + ' ' + (m.author || '') + ' ' + sum).toLowerCase().indexOf(q) < 0) return false;
+      if (q && [m.name, m.author, en(m.summary)].concat(m.category || []).join(' ').toLowerCase().indexOf(q) < 0) return false;
       if (cat && (m.category || []).indexOf(cat) < 0) return false;
-      if (build && builds.indexOf(build) < 0) return false;
+      if (build && !(latest(m).builds || {})[build]) return false;
       return true;
     });
+    if (sort === 'new') hits.sort(function (a, b) { return created(b).localeCompare(created(a)); });
+    else if (sort === 'updated') hits.sort(function (a, b) { return (latest(b).released || '').localeCompare(latest(a).released || ''); });
+    else if (sort === 'name') hits.sort(function (a, b) { return a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }); });
     var pages = Math.max(1, Math.ceil(hits.length / PER_PAGE));
     if (page >= pages) page = pages - 1;
-    var shown = hits.length;
-    hits.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE).forEach(function (m) {
-      var v = latest(m), builds = Object.keys(v.builds || {});
-      var sum = (m.summary && m.summary.en) || '';
-      var tr = el('tr');
-      var td1 = el('td'), name = el('div', 'name');
-      var img = (m.images || [])[0];
-      if (img && img.indexOf('https://raw.githubusercontent.com/') === 0) {
-        var i = el('img'); i.src = img; i.alt = ''; i.loading = 'lazy'; i.width = 34; i.height = 34; name.appendChild(i);
-      } else name.appendChild(el('span', 'ph', (m.name || '?').charAt(0)));
-      var nm = el('div'), a = el('a', null, m.name);
-      a.href = m.homepage || '#';
-      nm.appendChild(a);
-      if (m.kind === 'framework') nm.appendChild(el('span', 'tag', 'framework'));
-      nm.appendChild(el('span', 'by', 'by ' + (m.author || '?') + (v.version ? ' · ' + v.version : '')));
-      name.appendChild(nm); td1.appendChild(name);
-      var td2 = el('td', null, sum);
-      var td3 = el('td', 'builds', builds.map(function (b) { return buildNames[b] || b; }).join(', ') || '-');
-      var td4 = el('td', 'open'), o = el('a', null, 'Open in aVIary');
-      o.href = 'open/?mod=' + encodeURIComponent(m.id);
-      td4.appendChild(o);
-      [td1, td2, td3, td4].forEach(function (t) { tr.appendChild(t); });
-      tb.appendChild(tr);
-    });
-    if (!shown) {
-      var tr = el('tr'), td = el('td', 'muted', 'Nothing matches that.'); td.colSpan = 4; tr.appendChild(td); tb.appendChild(tr);
-    }
-    pager(pages, shown);
+    var g = $('#modGrid'); g.textContent = '';
+    hits.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE).forEach(function (m) { g.appendChild(card(m)); });
+    if (!hits.length) g.appendChild(el('li', 'muted', 'Nothing matches that.'));
+    pager(pages, hits.length);
   }
 
-  // Page buttons under the table: 1 2 3 … with the current page, its neighbours, first and last.
+  // Page buttons under the grid: 1 2 3 … with the current page, its neighbours, first and last.
   function pager(pages, total) {
     var nav = $('#pager');
     nav.textContent = '';
@@ -155,8 +204,8 @@
       bt.disabled = to < 0 || to >= pages || (to === page && !(opts && opts.arrow));
       bt.addEventListener('click', function () {
         page = to; render();
-        var top = $('#mods .filters').getBoundingClientRect().top;
-        if (top < 0) $('#mods .filters').scrollIntoView({ block: 'start' });
+        var top = $('#mods .dtools').getBoundingClientRect().top;
+        if (top < 0) $('#mods .dtools').scrollIntoView({ block: 'start' });
       });
       nav.appendChild(bt);
     }
@@ -172,7 +221,77 @@
     btn('›', page + 1, { cls: 'arrow', arrow: true, aria: 'Next page' });
     nav.appendChild(el('span', 'range mono', (page * PER_PAGE + 1) + '–' + Math.min(total, page * PER_PAGE + PER_PAGE) + ' of ' + total));
   }
-  ['#q', '#cat', '#build'].forEach(function (s) { $(s).addEventListener('input', function () { page = 0; render(); }); });
+  ['#q', '#build', '#sort'].forEach(function (s) { $(s).addEventListener('input', function () { page = 0; render(); }); });
+  $('#cats').addEventListener('click', function (e) {
+    var b = e.target.closest('.chip'); if (!b) return;
+    cat = b.getAttribute('data-cat') || '';
+    $$('.chip', $('#cats')).forEach(function (c) { var on = c === b; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    page = 0; render();
+  });
+
+  // ---- one mod, in a dialog: pictures, what it does, how to use it, builds ----
+  var mv = $('#modView');
+  function plain(s) { return String(s || '').replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1'); }
+  function showMod(id) {
+    var m = byId[id];
+    if (!m || !mv || !mv.showModal) { if (m) location.href = 'open/?mod=' + encodeURIComponent(id); return; }
+    var v = latest(m), pics = images(m), body = $('#mvBody');
+    body.textContent = '';
+    var banner = el('div', 'mv-banner'); banner.appendChild(picture(m)); body.appendChild(banner);
+    var head = el('div', 'mv-head');
+    var h = el('h3', null, m.name); h.id = 'mvName'; head.appendChild(h);
+    head.appendChild(el('span', 'by', 'by ' + (m.author || '?') + (v.version ? ' · version ' + v.version : '')));
+    head.appendChild(badges(m));
+    body.appendChild(head);
+    var main = el('div', 'mv-main'), text = el('div'), side = el('aside', 'mv-side');
+    if (pics.length) {
+      var gal = el('div', 'mv-gallery'), shot = el('div', 'mv-shot'), big = el('img'), thumbs = el('div', 'mv-thumbs');
+      big.alt = m.name + ' screenshot'; big.src = pics[0]; shot.appendChild(big); gal.appendChild(shot);
+      if (pics.length > 1) {
+        pics.forEach(function (src, i) {
+          var b = el('button'); b.type = 'button'; b.setAttribute('aria-label', 'Picture ' + (i + 1));
+          b.setAttribute('aria-current', i === 0 ? 'true' : 'false');
+          var t = el('img'); t.src = src; t.alt = ''; t.loading = 'lazy'; b.appendChild(t);
+          b.addEventListener('click', function () {
+            big.src = src;
+            $$('button', thumbs).forEach(function (x) { x.setAttribute('aria-current', x === b ? 'true' : 'false'); });
+          });
+          thumbs.appendChild(b);
+        });
+        gal.appendChild(thumbs);
+      }
+      text.appendChild(gal);
+    }
+    var sec = function (title, s) { if (!s) return; text.appendChild(el('h4', null, title)); text.appendChild(el('p', null, plain(s))); };
+    sec('What it does', [en(m.summary), en(m.description)].filter(Boolean).join('\n\n'));
+    sec('How to use it', en(m.how_to_use));
+    var log = plain(en(v.changelog));
+    if (log) sec('New in ' + v.version, log.length > 700 ? log.slice(0, 700).replace(/\s+\S*$/, '') + ' …' : log);
+    side.appendChild(openLink(m, 'btn btn-acc', 'Install with aVIary'));
+    var gh = el('a', 'btn btn-ghost', 'Source on GitHub'); gh.href = m.homepage || '#'; gh.rel = 'noopener'; side.appendChild(gh);
+    var dl = el('dl');
+    var row = function (k, val) { if (!val) return; dl.appendChild(el('dt', null, k)); dl.appendChild(el('dd', null, val)); };
+    row('Category', (m.category || []).map(function (c) { return CATS[c] || c; }).join(', '));
+    row('Needs', (m.requires || []).map(function (r) { return (byId[r.id] ? byId[r.id].name : r.id) + (r.min ? ' ' + r.min + '+' : ''); }).join(', '));
+    row("Can't run with", (m.conflicts || []).map(function (c) { return byId[c] ? byId[c].name : c; }).join(', '));
+    row('Keys', ((m.claims && m.claims.hotkeys) || []).join(', '));
+    row('Released', v.released ? fmtDate(v.released) : '');
+    row('Downloads', m.downloads ? compact(m.downloads) : '');
+    row('License', m.license);
+    side.appendChild(dl);
+    main.appendChild(text); main.appendChild(side); body.appendChild(main);
+    if (!mv.open) mv.showModal();
+    mv.scrollTop = 0;
+    if (location.hash !== '#mod=' + id) history.replaceState(null, '', '#mod=' + id);
+  }
+  function fromHash() { var m = /^#mod=([\w.-]+)$/.exec(location.hash); if (m) showMod(m[1]); }
+  if (mv) {
+    mv.addEventListener('click', function (e) {
+      if (e.target.closest('[data-mv="close"]') || e.target === mv) mv.close();
+    });
+    mv.addEventListener('close', function () { if (/^#mod=/.test(location.hash)) history.replaceState(null, '', '#mods'); });
+    window.addEventListener('hashchange', fromHash);
+  }
 
   // ---- lightbox for the screenshots ----
   var lb = $('#lightbox');

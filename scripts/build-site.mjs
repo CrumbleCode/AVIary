@@ -1,5 +1,5 @@
 // Builds the website for GitHub Pages: copies docs/ to the output folder and fills in
-// the mod table and the changelog as plain HTML, so search engines and AI crawlers that
+// the mod cards and the changelog as plain HTML, so search engines and AI crawlers that
 // don't run JavaScript still see them. Also writes sitemap.xml and the mod list in llms.txt.
 // Usage: node scripts/build-site.mjs <out-dir>     (GITHUB_TOKEN is used if set)
 import fs from 'node:fs'
@@ -36,19 +36,36 @@ const score = (m) => (m.downloads || 0) + 15 * (m.stars || 0)
 const mods = [...(idx.mods || [])].sort((a, b) => score(b) - score(a))
 const latest = (m) => (m.versions || []).find((v) => v.available !== false) || (m.versions || [])[0] || {}
 
-const rows = mods.map((m) => {
+const IMG_HOSTS = ['https://raw.githubusercontent.com/', 'https://user-images.githubusercontent.com/']
+const pic = (m) => (m.images || []).find((u) => IMG_HOSTS.some((h) => u.startsWith(h)))
+const statusLabel = { works: 'Works with ', untested: 'Not yet tested with ', broken: "Doesn't work with " }
+const badges = (m, limit) => {
+  const b = latest(m).builds || {}
+  const groups = {}
+  for (const [k, st] of Object.entries(b)) (groups[st] ||= []).push(buildNames[k] || k)
+  return '<div class="badges">' + Object.entries(groups).map(([st, names]) => {
+    const shown = limit && names.length > limit ? `${names.slice(0, limit).join(', ')} +${names.length - limit}` : names.join(', ')
+    return `<span class="badge ${statusLabel[st] ? st : 'plain'}">${esc((statusLabel[st] || st + ': ') + shown)}</span>`
+  }).join('') + '</div>'
+}
+const glyph = (m) => `<div class="art" aria-hidden="true"><div class="art-grid"></div><span class="art-glyph">${esc((m.name || '?').replace(/[^A-Za-z0-9]/g, '').charAt(0).toUpperCase() || '?')}</span></div>`
+const rows = mods.slice(0, 12).map((m) => {
   const v = latest(m)
-  const builds = Object.keys(v.builds || {}).map((b) => buildNames[b] || b).join(', ') || '-'
-  const img = (m.images || [])[0]
-  const pic = img && img.startsWith('https://raw.githubusercontent.com/')
-    ? `<img src="${esc(img)}" alt="" loading="lazy" width="34" height="34">`
-    : `<span class="ph">${esc((m.name || '?').charAt(0))}</span>`
-  return `<tr><td><div class="name">${pic}<div><a href="${esc(m.homepage || '#')}">${esc(m.name)}</a>` +
-    (m.kind === 'framework' ? '<span class="tag">framework</span>' : '') +
-    `<span class="by">by ${esc(m.author || '?')}${v.version ? ' · ' + esc(v.version) : ''}</span></div></div></td>` +
-    `<td>${esc(m.summary?.en || '')}</td><td class="builds">${esc(builds)}</td>` +
-    `<td class="open"><a href="open/?mod=${encodeURIComponent(m.id)}">Open in aVIary</a></td></tr>`
+  const img = pic(m)
+  return `<li><article class="card"><a class="card-open" href="#mod=${encodeURIComponent(m.id)}">` +
+    (img ? `<img class="card-img" src="${esc(img)}" alt="" loading="lazy">` : glyph(m)) + '</a>' +
+    `<div class="card-body"><a class="card-title" href="${esc(m.homepage || '#')}">${esc(m.name)}</a>` +
+    `<span class="by">by ${esc(m.author || '?')}${v.version ? ' · ' + esc(v.version) : ''}</span>` +
+    `<p class="sum">${esc(m.summary?.en || '')}</p>${badges(m, 2)}</div>` +
+    `<div class="card-foot"><span class="stat"></span><a class="btn btn-acc sm" href="open/?mod=${encodeURIComponent(m.id)}">Install</a></div></article></li>`
 }).join('\n')
+const top = mods.filter(pic).slice(0, 5)
+const feat = top.length ? top[Math.floor(Date.now() / 864e5) % top.length] : null
+const featuredHtml = feat
+  ? `<div class="feature-art"><img src="${esc(pic(feat))}" alt=""></div><div class="feature-body"><span class="eyebrow">Featured</span>` +
+    `<h3>${esc(feat.name)}</h3><p>${esc(feat.summary?.en || '')}</p>${badges(feat, 3)}` +
+    `<div class="actions"><a class="btn btn-acc" href="open/?mod=${encodeURIComponent(feat.id)}">Install</a><a class="btn btn-ghost" href="${esc(feat.homepage || '#')}">View →</a></div></div>`
+  : ''
 
 let releasesHtml = ''
 try {
@@ -73,6 +90,7 @@ try {
 const file = path.join(out, 'index.html')
 let html = fs.readFileSync(file, 'utf8')
 html = between(html, 'mods', '\n' + rows + '\n')
+if (featuredHtml) html = between(html, 'featured', featuredHtml)
 if (releasesHtml) html = between(html, 'releases', '\n' + releasesHtml + '\n')
 html = html.replace('<span class="count mono" id="modCount"></span>', `<span class="count mono" id="modCount">${mods.length} mods</span>`)
 fs.writeFileSync(file, html)
