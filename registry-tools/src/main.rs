@@ -484,6 +484,29 @@ fn images_cmd(dir: &Path, only: Option<&str>, force: bool, max: usize) -> Res<()
     Ok(())
 }
 
+/// A release tag split into its prefix and version: "v1.2" -> ("", "1.2"),
+/// "wanted-manager-v1.0.1" -> ("wanted-manager", "1.0.1"). Repos that hold several mods give
+/// each one its own prefix; the prefix is lowercased and loses its trailing "v", "-" and "_".
+fn split_tag(tag: &str) -> (String, String) {
+    let at = tag.find(|c: char| c.is_ascii_digit()).unwrap_or(tag.len());
+    let prefix = tag[..at]
+        .to_lowercase()
+        .trim_end_matches(['v', 'V'])
+        .trim_end_matches(['-', '_', '.', ' '])
+        .to_string();
+    (prefix, tag[at..].to_string())
+}
+
+/// The tag a release download belongs to, from its URL.
+fn tag_of(url: &str) -> Option<String> {
+    if let Some(rest) = url.split("/releases/download/").nth(1) {
+        return rest.split('/').next().map(str::to_string);
+    }
+    url.split("/archive/refs/tags/")
+        .nth(1)
+        .map(|t| t.trim_end_matches(".zip").to_string())
+}
+
 /// See `Cmd::Versions`.
 fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
     let reg = load_registry(dir)?;
@@ -525,14 +548,27 @@ fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
             .unwrap_or_default()
             .to_string();
         let tag_zip = base.asset.url.contains("/archive/refs/tags/");
+        // Only releases of this mod: in a repo with several mods, their tags carry other prefixes.
+        let base_prefix = tag_of(&base.asset.url)
+            .map(|t| split_tag(&t).0)
+            .unwrap_or_default();
+        let bare_versions = !base_prefix.is_empty()
+            && tag_of(&base.asset.url).is_some_and(|t| split_tag(&t).1 == strip(&base.version));
         let mut entry = m.clone();
         let mut added = vec![];
         let mut seen_newer = false;
         for rel in releases
             .iter()
             .filter(|r| !r.draft && (base_pre || !r.prerelease))
+            .filter(|r| split_tag(&r.tag_name).0 == base_prefix)
         {
-            let ver = strip(&rel.tag_name);
+            // Written the way the entry writes its versions: "build-3.1" stays whole, but a mod
+            // listed as "1.0.1" from the tag "wanted-manager-v1.0.1" gets "1.0.2", not the tag.
+            let ver = if bare_versions {
+                split_tag(&rel.tag_name).1
+            } else {
+                strip(&rel.tag_name)
+            };
             // Newer releases are always tried; older ones only until the entry has `max` versions.
             let newer = aviary_core::model::compare_versions(&ver, &strip(&base.version))
                 == std::cmp::Ordering::Greater;
@@ -1456,6 +1492,29 @@ fn watch(dir: &Path) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags_of_several_mods_in_one_repo_are_told_apart() {
+        assert_eq!(split_tag("v1.2.0"), (String::new(), "1.2.0".into()));
+        assert_eq!(split_tag("1.2"), (String::new(), "1.2".into()));
+        assert_eq!(
+            split_tag("wanted-manager-v1.0.1"),
+            ("wanted-manager".into(), "1.0.1".into())
+        );
+        assert_eq!(
+            split_tag("v2.0-beta.2"),
+            (String::new(), "2.0-beta.2".into())
+        );
+        assert_eq!(
+            tag_of("https://github.com/o/r/releases/download/save-studio-v3.0.0/SaveStudio.zip")
+                .as_deref(),
+            Some("save-studio-v3.0.0")
+        );
+        assert_eq!(
+            tag_of("https://github.com/o/r/archive/refs/tags/v1.4.zip").as_deref(),
+            Some("v1.4")
+        );
+    }
 
     #[test]
     fn repository_pictures_put_a_banner_first_and_skip_game_assets() {
