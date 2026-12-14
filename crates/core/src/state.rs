@@ -62,6 +62,24 @@ pub struct InstalledMod {
     /// ini values this mod set while it is on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ini: Vec<IniRecord>,
+    /// Optional parts set up for this mod (they live in aVIary's data folder).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extras: Vec<ExtraRecord>,
+}
+
+/// An optional part aVIary set up for a mod.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExtraRecord {
+    pub id: String,
+    /// The folder it lives in.
+    pub dir: std::path::PathBuf,
+    /// Hash of the entry it was set up from; a different one means the mod's new version wants it
+    /// set up again.
+    pub spec: String,
+    pub installed_at: String,
+    /// ini values it set (kept until the part or the mod is removed).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ini: Vec<IniRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

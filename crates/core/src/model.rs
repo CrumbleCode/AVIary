@@ -237,6 +237,9 @@ pub struct ModVersion {
     pub installer: Option<Installer>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ini: Vec<IniSetting>,
+    /// Optional parts the user can add once the mod is in (e.g. local voices).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extras: Vec<Extra>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reviewed: Option<Review>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -320,6 +323,80 @@ pub struct IniSetting {
     pub key: String,
     pub value: String,
 }
+
+/// An optional part of a mod that aVIary sets up on request once the mod is in, such as a local voice
+/// service: a Python runtime with packages, some downloaded files and a few ini values. aVIary does
+/// every step itself from what this entry lists (pinned packages with their hashes, files with their
+/// hashes); it never runs a script from the mod. It lives in aVIary's data folder, not in the build.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Extra {
+    /// Short id, unique within the version, e.g. `local-voices`.
+    pub id: String,
+    pub label: Text,
+    /// What it adds and what it needs (graphics card, disk space), shown before it starts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub about: Text,
+    /// Disk space it takes once set up, in MB. aVIary does not start with less free space than this.
+    pub disk_mb: u64,
+    /// Files of the installed mod copied into the extra's folder (e.g. the service's script).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copy: Vec<ExtraCopy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<PythonEnv>,
+    /// Files downloaded into the extra's folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<ExtraFile>,
+    /// ini values set once it is set up; `{extra}` in a value is the extra's folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ini: Vec<IniSetting>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExtraCopy {
+    /// Token path of a file the mod placed, e.g. `{mods}/LeonidaVoices/service/server.py`.
+    pub from: String,
+    /// Path inside the extra's folder.
+    pub to: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ExtraFile {
+    pub url: String,
+    pub sha256: String,
+    pub size: u64,
+    /// Path inside the extra's folder.
+    pub to: String,
+}
+
+/// A Python environment made with uv: a managed Python of `version` and pinned packages.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PythonEnv {
+    /// e.g. `3.12`.
+    pub version: String,
+    /// Folder of the environment inside the extra's folder.
+    #[serde(default = "default_venv")]
+    pub venv: String,
+    /// Installed in order; each from its own package index.
+    pub groups: Vec<PackageGroup>,
+}
+
+fn default_venv() -> String {
+    "venv".into()
+}
+
+/// Packages from one index. Every line is `name==version --hash=sha256:<hex>` (one or more hashes):
+/// the full, resolved list, installed without resolving anything else and without building.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PackageGroup {
+    pub index: String,
+    pub packages: Vec<String>,
+}
+
+/// Package indexes an extra may use.
+pub const PACKAGE_INDEXES: &[&str] = &[
+    "https://pypi.org/simple",
+    "https://download.pytorch.org/whl/",
+];
 
 /// Popularity numbers from a site other than GitHub, filled in by a curator.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

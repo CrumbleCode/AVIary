@@ -324,5 +324,22 @@
     "copyMod": "Copy install link",
     "copyModHelp": "A link that opens this mod in aVIary, for a README, Reddit or Discord",
     "copied": "Link copied"
+  },
+  "extras": {
+    "title": "Extra parts",
+    "setUp": "Set up",
+    "setUpAgain": "Set up again",
+    "remove": "Remove",
+    "stop": "Stop",
+    "ready": "Set up on {{date}}",
+    "notYet": "Not set up yet.",
+    "size": "Takes about {{size}}.",
+    "busy": "Setting up… this can take 10 to 30 minutes. You can keep using aVIary.",
+    "confirmTitle": "Set up {{name}}?",
+    "confirmText": "aVIary downloads everything itself from the checked list: a Python runtime and the packages listed for this mod (each one checked by its hash), and puts it in its own folder. Nothing from the mod is run. It needs about {{size}}; {{free}} is free on that drive.",
+    "noSpace": "There is not enough free space: it needs about {{size}} plus 1 GB to spare, and {{free}} is free. Make room first.",
+    "failed": "Setting up did not work: {{detail}}",
+    "stopped": "Stopped. Nothing was kept.",
+    "on": "Switch the mod on first."
   }
 }

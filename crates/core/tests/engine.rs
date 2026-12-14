@@ -64,6 +64,7 @@ fn version(v: &str, asset: Asset, install: &[(&str, &str)], keep: &[&str]) -> Mo
         launch: vec![],
         installer: None,
         ini: vec![],
+        extras: vec![],
         reviewed: None,
         changelog: None,
         available: true,
@@ -1109,4 +1110,118 @@ fn fix_brings_back_copies_set_aside_by_an_earlier_clash() {
         fs::read_to_string(mods.join("ViceHook.dll")).unwrap(),
         "hook B"
     );
+}
+
+/// Live (network): sets up a small Python extra with uv, then removes it with the mod.
+#[test]
+#[ignore]
+fn extra_python_env_live() {
+    let mut w = World::new("vodka");
+    let z = w.root.join("zips");
+    let a = zip(
+        &z.join("voices.zip"),
+        &[
+            ("mods/Voices.asi", b"plugin"),
+            ("mods/Voices/service/server.py", b"print('hi')\n"),
+        ],
+    );
+    let mut v = version("1.0.0", a, &[("mods/**", "{mods}/")], &[]);
+    v.extras = vec![Extra {
+        id: "local-voices".into(),
+        label: text("Local voices"),
+        about: text("test"),
+        disk_mb: 1,
+        copy: vec![ExtraCopy {
+            from: "{mods}/Voices/service/server.py".into(),
+            to: "server.py".into(),
+        }],
+        python: Some(PythonEnv {
+            version: "3.12".into(),
+            venv: "venv".into(),
+            groups: vec![PackageGroup {
+                index: "https://pypi.org/simple".into(),
+                packages: vec![
+                    "six==1.17.0 --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274".into(),
+                ],
+            }],
+        }),
+        files: vec![ExtraFile {
+            url: "https://huggingface.co/rhasspy/piper-voices/resolve/8906ee338f2b6ae9049217f711d93875525f4eb6/en/en_US/amy/medium/en_US-amy-medium.onnx.json".into(),
+            sha256: "27490c2197e3e7b566b051fc0b1dae21200e72b44c209731419effdbbe0789e5".into(),
+            size: 6289,
+            to: "piper/en_US-amy-medium.onnx.json".into(),
+        }],
+        ini: vec![
+            IniSetting {
+                file: "{mods}/Voices.ini".into(),
+                section: "voice".into(),
+                key: "engine".into(),
+                value: "local".into(),
+            },
+            IniSetting {
+                file: "{mods}/Voices.ini".into(),
+                section: "local".into(),
+                key: "home".into(),
+                value: "{extra}".into(),
+            },
+        ],
+    }];
+    let problems = aviary_core::validate::check_entry(
+        &entry("voices", ModKind::Mod, &[], &[], vec![v.clone()]).entry,
+        &[],
+        None,
+    );
+    let problems: Vec<_> = problems.iter().filter(|p| p.contains("extra")).collect();
+    assert!(problems.is_empty(), "{problems:?}");
+    w.catalog
+        .mods
+        .push(entry("voices", ModKind::Mod, &[], &[], vec![v]));
+    let build = w.build();
+    let t = Target {
+        install: &w.install,
+        build: &build,
+    };
+    w.engine
+        .install(t, &w.catalog, "voices", None, &noop)
+        .unwrap();
+    let plan = w
+        .engine
+        .extra_plan(t, &w.catalog, "voices", "local-voices")
+        .unwrap();
+    assert!(plan.enough_space, "{plan:?}");
+    let cancel = AtomicBool::new(false);
+    let log = |l: &str| eprintln!("  | {l}");
+    w.engine
+        .install_extra(t, &w.catalog, "voices", "local-voices", &log, &cancel)
+        .unwrap();
+    let st = w.engine.state(t).unwrap();
+    let rec = &st.mods["voices"].extras[0];
+    let py = rec.dir.join("venv").join("Scripts").join("python.exe");
+    let out = std::process::Command::new(&py)
+        .args([
+            "-c",
+            "import six, sys; print(six.__version__, sys.version_info[:2])",
+        ])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(
+        said.contains("1.17.0") && said.contains("(3, 12)"),
+        "{said}"
+    );
+    assert!(rec.dir.join("server.py").is_file());
+    assert!(rec.dir.join("piper/en_US-amy-medium.onnx.json").is_file());
+    let ini_path = w.install.exe_dir().join("mods/Voices.ini");
+    let ini = fs::read_to_string(&ini_path).unwrap();
+    assert!(ini.contains("engine = local"), "{ini}");
+    assert!(
+        ini.contains(&format!("home = {}", rec.dir.display())),
+        "{ini}"
+    );
+
+    let dir = rec.dir.clone();
+    w.engine.uninstall(t, "voices", false).unwrap();
+    assert!(!dir.exists());
+    let ini = fs::read_to_string(&ini_path).unwrap_or_default();
+    assert!(!ini.contains("engine = local"), "{ini}");
 }

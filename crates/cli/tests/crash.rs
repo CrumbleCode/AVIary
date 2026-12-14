@@ -109,6 +109,7 @@ fn fixture() -> Fixture {
             launch: vec![],
             installer: None,
             ini: vec![],
+            extras: vec![],
             reviewed: None,
             changelog: None,
             available: true,

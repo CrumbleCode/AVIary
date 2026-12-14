@@ -20,7 +20,7 @@ semver = "1.0.28"
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2 = "0.11.3"
-sysinfo = { version = "0.38.4", default-features = false, features = ["system"] }
+sysinfo = { version = "0.38.4", default-features = false, features = ["system", "disk"] }
 thiserror.workspace = true
 tracing.workspace = true
 walkdir = "3.1.0"

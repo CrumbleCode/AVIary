@@ -24,6 +24,7 @@ export interface ModVersion {
   launch?: { from: string; label: Text }[]
   installer?: { file: string; install_args?: string[]; uninstall_args?: string[]; uninstall_help?: Text }
   ini?: { file: string; section: string; key: string; value: string }[]
+  extras?: ExtraSpec[]
   reviewed?: { by: string; on: string; notes: string }
   changelog?: Text
   available?: boolean
@@ -135,6 +136,26 @@ export interface AlImport {
   candidates: AlCandidate[]
 }
 
+export interface ExtraSpec {
+  id: string
+  label: Text
+  about?: Text
+  disk_mb: number
+}
+
+export interface ExtraRecord {
+  id: string
+  dir: string
+  spec: string
+  installed_at: string
+}
+
+export interface ExtraPlan {
+  need_bytes: number
+  free_bytes: number | null
+  enough_space: boolean
+}
+
 export interface InstalledMod {
   key: string
   id: string
@@ -149,6 +170,7 @@ export interface InstalledMod {
   how_to_use: Text
   programs?: { label: Text; path: string }[]
   installer?: { file: string; uninstall_args: string[]; uninstall_help: Text }
+  extras?: ExtraRecord[]
 }
 
 export interface InstallState {
@@ -277,6 +299,10 @@ export const api = {
   importPreview: (text: string) => invoke<ImportPreview>('import_preview', { text }),
   launchProgram: (key: string, index: number) => invoke<void>('launch_program', { key, index }),
   runInstaller: (key: string, uninstall: boolean) => invoke<number | null>('run_installer', { key, uninstall }),
+  extraPlan: (key: string, id: string) => invoke<ExtraPlan>('extra_plan', { key, id }),
+  installExtra: (key: string, id: string) => invoke<void>('install_extra', { key, id }),
+  cancelExtra: () => invoke<void>('cancel_extra'),
+  removeExtra: (key: string, id: string) => invoke<void>('remove_extra', { key, id }),
   setForeignEnabled: (path: string, enabled: boolean) => invoke<void>('set_foreign_enabled', { path, enabled }),
   safeMode: (on: boolean) => invoke<void>('safe_mode', { on }),
   fix: (key: string) => invoke<Report>('fix', { key }),

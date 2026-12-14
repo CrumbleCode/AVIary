@@ -52,6 +52,10 @@ struct App {
     scan_stop: AtomicBool,
     /// aviary:// links the app was opened with and the window has not picked up yet.
     links: Mutex<Vec<String>>,
+    /// Set to stop the extra being set up.
+    extra_stop: Arc<AtomicBool>,
+    /// An extra is being set up (one at a time).
+    extra_busy: AtomicBool,
 }
 
 /// The aviary:// links among command-line arguments (Windows passes the clicked link as one).
@@ -574,6 +578,98 @@ async fn run_installer(app: AppState<'_>, key: String, uninstall: bool) -> Res<O
     .await
 }
 
+/// What setting up an extra part of a mod needs (disk space), before it starts.
+#[tauri::command]
+async fn extra_plan(
+    app: AppState<'_>,
+    key: String,
+    id: String,
+) -> Res<aviary_core::extras::ExtraPlan> {
+    let app = app.inner().clone();
+    blocking(move || {
+        let cat = catalog_for(&app, false);
+        let s = lock(&app.session);
+        let builds = cat.builds.clone();
+        let t = s.target(&builds, None)?;
+        Ok(s.engine.extra_plan(t, &cat, &key, &id)?)
+    })
+    .await
+}
+
+#[derive(Clone, Serialize)]
+struct ExtraLog {
+    key: String,
+    id: String,
+    line: String,
+}
+
+/// Sets up an extra part of a mod (e.g. local voices). Takes minutes; its output comes as
+/// `extra-log` events. The session stays free meanwhile.
+#[tauri::command]
+async fn install_extra(handle: AppHandle, app: AppState<'_>, key: String, id: String) -> Res<()> {
+    let app = app.inner().clone();
+    if app.extra_busy.swap(true, Ordering::SeqCst) {
+        return Err(UiError::from(
+            "Another part is being set up; wait until it is done.".to_string(),
+        ));
+    }
+    app.extra_stop.store(false, Ordering::SeqCst);
+    let app2 = app.clone();
+    let r = blocking(move || {
+        let cat = catalog_for(&app2, false);
+        let (engine, install) = {
+            let s = lock(&app2.session);
+            let install = s.install(None)?.clone();
+            let e = aviary_core::engine::Engine::new(
+                s.engine.dirs.clone(),
+                s.engine.http.clone(),
+                s.engine.probe.clone(),
+            );
+            (e, install)
+        };
+        let build = cat
+            .build(&install.build_id)
+            .cloned()
+            .ok_or_else(|| UiError::from(format!("unknown build '{}'", install.build_id)))?;
+        let t = aviary_core::engine::Target {
+            install: &install,
+            build: &build,
+        };
+        log::info!("setting up extra {id} of {key}");
+        let log_line = |line: &str| {
+            let _ = handle.emit(
+                "extra-log",
+                ExtraLog {
+                    key: key.clone(),
+                    id: id.clone(),
+                    line: aviary_core::paths::redact(line),
+                },
+            );
+        };
+        Ok(engine.install_extra(t, &cat, &key, &id, &log_line, &app2.extra_stop)?)
+    })
+    .await;
+    app.extra_busy.store(false, Ordering::SeqCst);
+    r
+}
+
+#[tauri::command]
+fn cancel_extra(app: AppState<'_>) {
+    app.extra_stop.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn remove_extra(app: AppState<'_>, key: String, id: String) -> Res<()> {
+    let app = app.inner().clone();
+    blocking(move || {
+        let s = lock(&app.session);
+        let builds = s.builds_offline();
+        let t = s.target(&builds, None)?;
+        Ok(s.engine.remove_extra(t, &key, &id)?)
+    })
+    .await
+}
+
 fn spawn(p: &aviary_core::engine::RunProgram) -> Res<std::process::Child> {
     let mut cmd = std::process::Command::new(&p.path);
     cmd.args(&p.args);
@@ -956,6 +1052,8 @@ pub fn run() {
         catalog: Mutex::new(None),
         scan_stop: AtomicBool::new(false),
         links: Mutex::new(links_in(&std::env::args().collect::<Vec<_>>())),
+        extra_stop: Arc::new(AtomicBool::new(false)),
+        extra_busy: AtomicBool::new(false),
     });
 
     tauri::Builder::default()
@@ -1021,6 +1119,10 @@ pub fn run() {
             export_list,
             import_preview,
             run_installer,
+            extra_plan,
+            install_extra,
+            cancel_extra,
+            remove_extra,
             set_foreign_enabled,
             safe_mode,
             fix,

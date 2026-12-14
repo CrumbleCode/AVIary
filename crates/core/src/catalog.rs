@@ -484,6 +484,7 @@ pub fn github_entry(
             launch: vec![],
             installer: None,
             ini: vec![],
+            extras: vec![],
             reviewed: None,
             changelog: (!changelog.is_empty()).then_some(changelog),
             available: true,

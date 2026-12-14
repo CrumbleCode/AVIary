@@ -899,6 +899,7 @@ fn draft(
             launch: vec![],
             installer: None,
             ini: vec![],
+            extras: vec![],
             reviewed: None,
             changelog: (!notes.trim().is_empty())
                 .then(|| Text::from([("en".to_string(), notes.chars().take(2000).collect())])),

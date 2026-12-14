@@ -194,25 +194,9 @@ pub fn check_entry(m: &ModEntry, known_builds: &[String], file_stem: Option<&str
             }
         }
         for s in &v.ini {
-            match TokenPath::parse(&s.file) {
-                Ok(t) if !t.rel.to_ascii_lowercase().ends_with(".ini") => {
-                    p.push(format!("{tag}: ini file '{}' must end in .ini", s.file))
-                }
-                Err(e) => p.push(format!("{tag}: ini: {e}")),
-                _ => {}
-            }
-            let bad = |x: &str| x.contains(['\n', '\r', '[', ']', '=', ';']);
-            if s.key.trim().is_empty()
-                || bad(&s.key)
-                || bad(&s.section)
-                || s.value.contains(['\n', '\r'])
-            {
-                p.push(format!(
-                    "{tag}: ini setting '{}' is not a plain key = value",
-                    s.key
-                ));
-            }
+            check_ini(&mut p, &tag, s);
         }
+        check_extras(&mut p, &tag, v);
         for r in &v.install {
             if let Err(e) = rules::check_rule(r) {
                 p.push(format!("{tag}: {e}"));
@@ -230,6 +214,168 @@ pub fn check_entry(m: &ModEntry, known_builds: &[String], file_stem: Option<&str
         }
     }
     p
+}
+
+fn check_ini(p: &mut Problems, tag: &str, s: &crate::model::IniSetting) {
+    match TokenPath::parse(&s.file) {
+        Ok(t) if !t.rel.to_ascii_lowercase().ends_with(".ini") => {
+            p.push(format!("{tag}: ini file '{}' must end in .ini", s.file))
+        }
+        Err(e) => p.push(format!("{tag}: ini: {e}")),
+        _ => {}
+    }
+    let bad = |x: &str| x.contains(['\n', '\r', '[', ']', '=', ';']);
+    if s.key.trim().is_empty() || bad(&s.key) || bad(&s.section) || s.value.contains(['\n', '\r']) {
+        p.push(format!(
+            "{tag}: ini setting '{}' is not a plain key = value",
+            s.key
+        ));
+    }
+}
+
+fn is_sha256(s: &str) -> bool {
+    s.len() == 64
+        && s.chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+}
+
+/// One package line of an extra: `name==version --hash=sha256:<hex>` with at least one hash.
+pub fn is_pinned_package(line: &str) -> bool {
+    let mut parts = line.split_whitespace();
+    let Some(req) = parts.next() else {
+        return false;
+    };
+    let Some((name, version)) = req.split_once("==") else {
+        return false;
+    };
+    let name_ok = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    let version_ok = !version.is_empty()
+        && version
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '!' | '-' | '_'));
+    let hashes: Vec<&str> = parts.collect();
+    name_ok
+        && version_ok
+        && !hashes.is_empty()
+        && hashes
+            .iter()
+            .all(|h| h.strip_prefix("--hash=sha256:").is_some_and(is_sha256))
+}
+
+fn check_extras(p: &mut Problems, tag: &str, v: &crate::model::ModVersion) {
+    let mut ids = HashSet::new();
+    for x in &v.extras {
+        let tag = format!("{tag}: extra '{}'", x.id);
+        if !is_id(&x.id) || !ids.insert(&x.id) {
+            p.push(format!(
+                "{tag}: id must be unique, lower-case letters, digits and '-'"
+            ));
+        }
+        if !x.label.contains_key("en") {
+            p.push(format!("{tag}: needs an English label"));
+        }
+        if !x.about.contains_key("en") {
+            p.push(format!("{tag}: needs an English 'about'"));
+        }
+        if x.disk_mb == 0 {
+            p.push(format!("{tag}: disk_mb must be set"));
+        }
+        if x.python.is_none() && x.files.is_empty() {
+            p.push(format!("{tag}: has nothing to set up"));
+        }
+        let rel_ok = |r: &str| crate::paths::check_relative(r).is_ok() && !r.is_empty();
+        for c in &x.copy {
+            match TokenPath::parse(&c.from) {
+                Ok(t) if t.is_dir() => p.push(format!("{tag}: copy '{}' must be a file", c.from)),
+                Err(e) => p.push(format!("{tag}: copy: {e}")),
+                _ => {}
+            }
+            if !rel_ok(&c.to) || archive::is_executable(&c.to) {
+                p.push(format!(
+                    "{tag}: copy to '{}' is not a plain relative path",
+                    c.to
+                ));
+            }
+        }
+        for f in &x.files {
+            if !f.url.starts_with("https://") {
+                p.push(format!("{tag}: file url '{}' must be https", f.url));
+            }
+            if !is_sha256(&f.sha256) {
+                p.push(format!(
+                    "{tag}: file '{}': sha256 must be 64 lower-case hex characters",
+                    f.to
+                ));
+            }
+            if f.size == 0 {
+                p.push(format!("{tag}: file '{}': size must be set", f.to));
+            }
+            if !rel_ok(&f.to) || archive::is_executable(&f.to) {
+                p.push(format!(
+                    "{tag}: file to '{}' is not a plain relative path (and no program)",
+                    f.to
+                ));
+            }
+        }
+        if let Some(py) = &x.python {
+            let ver_ok = py.version.split_once('.').is_some_and(|(a, b)| {
+                a == "3" && !b.is_empty() && b.chars().all(|c| c.is_ascii_digit())
+            });
+            if !ver_ok {
+                p.push(format!("{tag}: python version must look like 3.12"));
+            }
+            if !rel_ok(&py.venv) {
+                p.push(format!(
+                    "{tag}: venv '{}' is not a plain relative path",
+                    py.venv
+                ));
+            }
+            if py.groups.is_empty() {
+                p.push(format!("{tag}: python needs package groups"));
+            }
+            let mut names = HashSet::new();
+            for g in &py.groups {
+                if !crate::model::PACKAGE_INDEXES.iter().any(|i| {
+                    g.index == *i
+                        || (i.ends_with('/') && g.index.starts_with(i) && g.index.len() > i.len())
+                }) || g.index.contains(['?', '#', ' ', '@'])
+                {
+                    p.push(format!("{tag}: package index '{}' is not allowed", g.index));
+                }
+                for l in &g.packages {
+                    if !is_pinned_package(l) {
+                        p.push(format!(
+                            "{tag}: package '{}' must be name==version with --hash=sha256:...",
+                            l.split_whitespace().next().unwrap_or("")
+                        ));
+                    } else if !names.insert(
+                        l.split("==")
+                            .next()
+                            .unwrap_or("")
+                            .to_ascii_lowercase()
+                            .replace('_', "-"),
+                    ) {
+                        p.push(format!(
+                            "{tag}: package '{}' appears twice",
+                            l.split_whitespace().next().unwrap_or("")
+                        ));
+                    }
+                }
+            }
+        }
+        for s in &x.ini {
+            check_ini(p, &tag, s);
+            if s.value.contains('{') && s.value != "{extra}" {
+                p.push(format!(
+                    "{tag}: ini value '{}' may only use {{extra}} on its own",
+                    s.value
+                ));
+            }
+        }
+    }
 }
 
 /// Where images may come from: the hosts the app's content policy lets it load.
@@ -257,6 +403,11 @@ pub fn check_community(m: &ModEntry) -> Problems {
         if !v.ini.is_empty() {
             p.push(format!(
                 "{tag}: ini changes are only added by aVIary's curators"
+            ));
+        }
+        if !v.extras.is_empty() {
+            p.push(format!(
+                "{tag}: extra parts are only added by aVIary's curators"
             ));
         }
     }
@@ -311,4 +462,27 @@ pub fn check_asset(m: &ModEntry, version: &str, zip: &Path) -> Problems {
         Err(e) => p.push(format!("version {version}: {e}")),
     }
     p
+}
+
+#[cfg(test)]
+mod extra_tests {
+    use super::is_pinned_package;
+
+    #[test]
+    fn package_lines_must_be_pinned_with_hashes() {
+        let h = "a".repeat(64);
+        assert!(is_pinned_package(&format!("six==1.17.0 --hash=sha256:{h}")));
+        assert!(is_pinned_package(&format!(
+            "torch==2.11.0+cu128 --hash=sha256:{h} --hash=sha256:{h}"
+        )));
+        assert!(!is_pinned_package("six==1.17.0"));
+        assert!(!is_pinned_package(&format!("six>=1.0 --hash=sha256:{h}")));
+        assert!(!is_pinned_package(&format!("six==1.17.0 --hash=md5:{h}")));
+        assert!(!is_pinned_package(&format!(
+            "six==1.17.0 --index-url=http://evil --hash=sha256:{h}"
+        )));
+        assert!(!is_pinned_package(&format!(
+            "git+https://x/y==1 --hash=sha256:{h}"
+        )));
+    }
 }

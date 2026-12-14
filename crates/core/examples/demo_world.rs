@@ -92,6 +92,7 @@ fn entry(dir: &Path, m: &M) -> ModEntry {
                 launch: vec![],
                 installer: None,
                 ini: vec![],
+                extras: vec![],
                 reviewed: Some(Review {
                     by: "demo".into(),
                     on: "2026-12-10".into(),

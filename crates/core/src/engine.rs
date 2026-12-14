@@ -576,7 +576,7 @@ impl Engine {
                         state.mods.remove(&s.key);
                     }
                     let enabled = old.as_ref().is_none_or(|o| o.enabled);
-                    let m = deploy(
+                    let mut m = deploy(
                         &mut tx,
                         &self.dirs,
                         &mut state,
@@ -589,6 +589,10 @@ impl Engine {
                         &keep,
                         &mut report,
                     )?;
+                    // Parts set up for the old version stay (in aVIary's data folder).
+                    if let Some(o) = &old {
+                        m.extras = o.extras.clone();
+                    }
                     report
                         .how_to_use
                         .insert(s.key.clone(), m.how_to_use.clone());
@@ -614,6 +618,8 @@ impl Engine {
         // Keep the two newest library versions of what changed.
         for s in steps.iter().filter(|s| s.action == Action::Update) {
             let _ = library::prune(&self.dirs, &s.key, &[&s.version], 2);
+            // Files an extra copies from the mod (a service script) follow the new version.
+            self.refresh_extra_copies(t, catalog, &s.key);
         }
         Ok(report)
     }
@@ -784,6 +790,7 @@ impl Engine {
         }
         let mut report = Report::default();
         let mut tx = Tx::begin(&self.dirs, &t.install.id, "uninstall")?;
+        let mut extra_dirs = vec![];
         for k in dependents.iter().chain(std::iter::once(&key.to_string())) {
             let mm = if k == key {
                 m.clone()
@@ -799,6 +806,10 @@ impl Engine {
                 &HashSet::new(),
             )?);
             restore_backups(&mut tx, &self.dirs, &mut state, &roots, k)?;
+            for mut x in mm.extras.clone() {
+                crate::ini::apply(&mut tx, &roots, &mut x.ini, false)?;
+                extra_dirs.push(x.dir);
+            }
             state.mods.remove(k);
             for l in state.lists.iter_mut() {
                 l.mods.retain(|x| x != k);
@@ -811,6 +822,11 @@ impl Engine {
             sm.ours.retain(|k| state.mods.contains_key(k));
         }
         tx.commit(&state)?;
+        for d in extra_dirs {
+            if let Err(e) = crate::extras::remove_extra_dir(&self.dirs, &d) {
+                tracing::warn!("could not remove an extra's folder: {e}");
+            }
+        }
         Ok(report)
     }
 
@@ -1917,5 +1933,6 @@ fn record(
         programs: vec![],
         installer: None,
         ini: vec![],
+        extras: vec![],
     }
 }

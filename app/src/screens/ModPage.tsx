@@ -9,6 +9,7 @@ import { TrustBadges } from './Discover'
 import { Toggle } from '../components/Toggle'
 import { ModArt } from '../components/Visuals'
 import { PopularityFacts } from '../components/Popularity'
+import { Extras } from '../components/Extras'
 
 /** Release notes from GitHub are markdown; show them as clean text (never as HTML). */
 function plain(md: string): string {
@@ -187,6 +188,10 @@ export function ModPage({ modKey, onBack }: { modKey: string; onBack: () => void
               <p>{tr(e.how_to_use, lang)}</p>
             </section>
           )}
+          {im && (() => {
+            const iv = e.versions.find((x) => x.version === im.version)
+            return iv?.extras?.length ? <Extras mod={im} specs={iv.extras} /> : null
+          })()}
           <section className="panel">
             <h2>
               <Puzzle size={18} />

@@ -204,6 +204,10 @@ details.banner summary { cursor: pointer; font-weight: 600; }
 .mod-columns { display: grid; grid-template-columns: 1fr 320px; gap: 28px; margin-top: 28px; }
 .panel { padding: 18px 20px; border-radius: var(--radius); background: var(--surface-1); border: 1px solid var(--border); }
 .panel + .panel { margin-top: 14px; }
+.extras .extra + .extra { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.extras .extra h3 { margin: 0 0 6px; font-size: 15px; }
+.extras .extra p + p, .extras .extra .row, .extras .extra .note { margin-top: 8px; }
+.extra-log { margin: 10px 0 0; max-height: 220px; overflow: auto; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2, rgb(0 0 0 / 0.25)); font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; color: var(--text-2); }
 .panel h2 { display: flex; align-items: center; gap: 8px; }
 .panel h2 svg { color: var(--accent-text); }
 .panel p { margin: 0; color: var(--text-2); }

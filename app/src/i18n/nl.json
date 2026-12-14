@@ -324,5 +324,22 @@
     "copyMod": "Installatielink kopiëren",
     "copyModHelp": "Een link die deze mod opent in aVIary, voor een README, Reddit of Discord",
     "copied": "Link gekopieerd"
+  },
+  "extras": {
+    "title": "Extra onderdelen",
+    "setUp": "Installeren",
+    "setUpAgain": "Opnieuw installeren",
+    "remove": "Verwijderen",
+    "stop": "Stoppen",
+    "ready": "Geïnstalleerd op {{date}}",
+    "notYet": "Nog niet geïnstalleerd.",
+    "size": "Neemt ongeveer {{size}} in.",
+    "busy": "Bezig met installeren… dit kan 10 tot 30 minuten duren. Je kunt aVIary gewoon blijven gebruiken.",
+    "confirmTitle": "{{name}} installeren?",
+    "confirmText": "aVIary haalt alles zelf binnen uit de gecontroleerde lijst: een Python-omgeving en de pakketten die voor deze mod opgegeven zijn (elk gecontroleerd op zijn hash), en zet ze in een eigen map. Er wordt niets uit de mod uitgevoerd. Er is ongeveer {{size}} nodig; op die schijf is {{free}} vrij.",
+    "noSpace": "Er is niet genoeg vrije ruimte: er is ongeveer {{size}} nodig plus 1 GB marge, en er is {{free}} vrij. Maak eerst ruimte vrij.",
+    "failed": "Installeren is niet gelukt: {{detail}}",
+    "stopped": "Gestopt. Er is niets bewaard.",
+    "on": "Zet de mod eerst aan."
   }
 }
