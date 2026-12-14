@@ -111,7 +111,7 @@ export function Extras({ mod, specs }: { mod: InstalledMod; specs: ExtraSpec[] }
                     <button
                       type="button"
                       className="btn-ghost danger"
-                      onClick={() => void api.removeExtra(mod.key, spec.id).then(refresh)}
+                      onClick={() => void api.removeExtra(mod.key, spec.id).then(() => refresh())}
                     >
                       <Trash2 size={16} />
                       {t('extras.remove')}
