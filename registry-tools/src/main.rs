@@ -12,6 +12,7 @@ use aviary_core::crypto;
 use aviary_core::guess::guess;
 use aviary_core::model::{Asset, BuildsFile, Index, ModEntry, ModKind, ModVersion, SCHEMA, Text};
 use aviary_core::net::{Fetched, Http, Net};
+use aviary_core::rules;
 use aviary_core::validate::{self, github_owner_repo};
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
@@ -514,6 +515,87 @@ fn tag_of(url: &str) -> Option<String> {
         .map(|t| t.trim_end_matches(".zip").to_string())
 }
 
+/// Files for reading or building, not for the game: no reason to warn when no rule places them.
+fn is_side_file(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    let mut parts: Vec<&str> = lower.split('/').collect();
+    let name = parts.pop().unwrap_or_default();
+    const DIRS: [&str; 12] = [
+        "source", "src", "sdk", "doc", "docs", "licenses", "licences", "license", "tests", "tools",
+        "examples", "include",
+    ];
+    const EXTS: [&str; 21] = [
+        "md", "pdf", "html", "pdb", "lib", "sha256", "sig", "bat", "cmd", "ps1", "sh", "c", "cc",
+        "cpp", "h", "hpp", "inc", "rs", "cs", "py", "lock",
+    ];
+    parts.iter().any(|d| d.starts_with('.') || DIRS.contains(d))
+        || name.starts_with('.')
+        || [
+            "license",
+            "licence",
+            "notice",
+            "readme",
+            "changelog",
+            "credits",
+            "sha256sums",
+        ]
+        .iter()
+        .any(|w| name.contains(w))
+        || name
+            .rsplit_once('.')
+            .is_some_and(|(_, e)| EXTS.contains(&e))
+}
+
+/// Files in a new release that no install rule places and that the release before it did not have:
+/// the mod may need them (new voices, a new data folder), so a curator has to look. Both lists are
+/// the paths left over after the rules; `swap` writes the old version's paths with the new version.
+fn new_leftovers(old: &[String], new: &[String], swap: impl Fn(&str) -> String) -> Vec<String> {
+    let known: BTreeSet<String> = old.iter().map(|p| swap(p).to_lowercase()).collect();
+    new.iter()
+        .filter(|p| !is_side_file(p) && !known.contains(&p.to_lowercase()))
+        .cloned()
+        .collect()
+}
+
+/// The archive's files that the version's rules do not place.
+fn leftovers(v: &ModVersion, file: &Path) -> Res<Vec<String>> {
+    let entries = archive::list_any(file, &v.asset.url).map_err(err)?;
+    let placed: BTreeSet<String> = rules::plan(&v.install, &entries)
+        .map_err(err)?
+        .into_iter()
+        .map(|p| p.from)
+        .collect();
+    Ok(entries
+        .into_iter()
+        .map(|e| e.path)
+        .filter(|p| !placed.contains(p))
+        .collect())
+}
+
+/// "taxi_us/ (125 files), voices.txt": whole folders, so a report stays short.
+fn by_folder(files: &[String]) -> String {
+    let mut dirs: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for f in files {
+        dirs.entry(f.rsplit_once('/').map_or("", |(d, _)| d))
+            .or_default()
+            .push(f);
+    }
+    let mut out: Vec<String> = vec![];
+    for (dir, fs) in &dirs {
+        if dir.is_empty() || fs.len() == 1 {
+            out.extend(fs.iter().map(|f| f.to_string()));
+        } else {
+            out.push(format!("{dir}/ ({} files)", fs.len()));
+        }
+    }
+    let more = out.len().saturating_sub(6);
+    out.truncate(6);
+    if more > 0 {
+        out.push(format!("and {more} more"));
+    }
+    out.join(", ")
+}
+
 /// See `Cmd::Versions`.
 fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
     let reg = load_registry(dir)?;
@@ -682,6 +764,34 @@ fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
             let mut probe = entry.clone();
             probe.versions.push(v.clone());
             let problems = validate::check_asset(&probe, &ver, &file);
+            // The rules were copied from the version before: say so when they skip something new.
+            if problems.is_empty() && newer && v.installer.is_none() {
+                let old = tmp.join(format!("{}-{}-old", m.id, base.version));
+                let skipped = http
+                    .download(
+                        &base.asset.url,
+                        &[],
+                        &old,
+                        archive::MAX_ARCHIVE_BYTES,
+                        &|_, _| {},
+                    )
+                    .map_err(err)
+                    .and_then(|_| leftovers(&base, &old))
+                    .and_then(|o| Ok(new_leftovers(&o, &leftovers(&v, &file)?, swap)));
+                let _ = fs::remove_file(&old);
+                match skipped {
+                    Ok(f) if f.is_empty() => {}
+                    Ok(f) => println!(
+                        "{} {ver}: new files are not placed: {}",
+                        m.id,
+                        by_folder(&f)
+                    ),
+                    Err(e) => println!(
+                        "{} {ver}: new files are not checked: no comparison with {} ({e})",
+                        m.id, base.version
+                    ),
+                }
+            }
             let _ = fs::remove_file(&file);
             if problems.is_empty() {
                 entry.versions.push(v);
@@ -1586,6 +1696,28 @@ mod tests {
             tag_of("https://github.com/o/r/archive/refs/tags/v1.4.zip").as_deref(),
             Some("v1.4")
         );
+    }
+
+    #[test]
+    fn new_files_that_no_rule_places_are_reported() {
+        let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let old = l(&["Mod-1.0/extra.dat", "Mod-1.0/README.md"]);
+        let new = l(&[
+            "Mod-1.1/extra.dat",
+            "Mod-1.1/README.md",
+            "Mod-1.1/CHANGELOG.txt",
+            "Mod-1.1/install.ps1",
+            "Mod-1.1/source/main.txt",
+            "Mod-1.1/voices/a.opus",
+            "Mod-1.1/voices/b.opus",
+            "Mod-1.1/base.bin",
+        ]);
+        let found = new_leftovers(&old, &new, |s| s.replace("1.0", "1.1"));
+        assert_eq!(
+            by_folder(&found),
+            "Mod-1.1/base.bin, Mod-1.1/voices/ (2 files)"
+        );
+        assert!(new_leftovers(&new, &new, |s| s.to_string()).is_empty());
     }
 
     #[test]
