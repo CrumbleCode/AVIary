@@ -23,6 +23,33 @@
       "no_mods_env": "LARP_NO_MODS"
     },
     {
+      "id": "larp-more-better",
+      "name": "larp-more-better",
+      "family": "larp",
+      "exe": [
+        "larp.exe"
+      ],
+      "mods_dirs": [
+        "{exe}/mods",
+        "{root}/mods"
+      ],
+      "processes": [
+        "larp.exe",
+        "larp-znver5.exe"
+      ],
+      "play": {
+        "kind": "file",
+        "path": "{root}/larp-launcher.exe"
+      },
+      "detect": {
+        "marker": {
+          "path": "{root}/BUILD.txt",
+          "text": "larp-more-better"
+        }
+      },
+      "no_mods_env": "LARP_NO_MODS"
+    },
+    {
       "id": "vodka",
       "name": "VODKA",
       "family": "larp",

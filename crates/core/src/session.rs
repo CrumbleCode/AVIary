@@ -33,10 +33,42 @@ impl Session {
         let dirs = DataDirs::new(home);
         let config = AppConfig::load(&dirs.config_file())?;
         let engine = Engine::new(dirs.clone(), http, probe);
-        Ok(Self {
+        let mut s = Self {
             dirs,
             config,
             engine,
+        };
+        s.refine_builds();
+        Ok(s)
+    }
+
+    /// Corrects installs saved under another fork with the same exe name, e.g. larp-more-better added
+    /// as LarpCity before aVIary could tell them apart. The install keeps its id, so its mods stay.
+    fn refine_builds(&mut self) {
+        let builds = self.builds_offline();
+        for i in &mut self.config.installs {
+            let Some(d) = detect::identify(&i.exe, &builds) else {
+                continue;
+            };
+            let Some(old) = builds.iter().find(|b| b.id == i.build_id) else {
+                continue;
+            };
+            if d.build_id == old.id {
+                continue;
+            }
+            if i.label == detect::label_for(&i.exe, old) {
+                i.label = d.label;
+            }
+            i.build_id = d.build_id;
+        }
+    }
+
+    /// What "Play" opens: the build's own launcher, else Americas Launcher when that set the build up.
+    pub fn play_target(&self, t: Target) -> Option<PathBuf> {
+        self.engine.play_target(t).or_else(|| {
+            let from_al = t.install.origin == Origin::AmericasLauncher
+                || crate::americas::detect().is_some_and(|i| i.has_exe(&t.install.exe));
+            from_al.then(crate::americas::launcher_exe).flatten()
         })
     }
 
@@ -156,6 +188,7 @@ impl Session {
             self.config.language = Some(l);
         }
         self.config.americas_import = Some(crate::config::ImportChoice::Imported);
+        self.refine_builds();
         Ok(ids)
     }
 
@@ -171,5 +204,72 @@ impl Session {
             self.config.active = self.config.installs.first().map(|i| i.id.clone());
         }
         crate::state::forget(&self.dirs, id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn corrects_a_fork_saved_as_larpcity() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("my-larp");
+        let exe = root.join("bin").join("larp.exe");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(&exe, b"x").unwrap();
+        fs::write(root.join("larp-launcher.exe"), b"x").unwrap();
+        fs::write(root.join("BUILD.txt"), b"larp-more-better v0.6.2").unwrap();
+        let home = t.path().join("home");
+        let mut config = AppConfig::default();
+        let id = config.upsert_install(Install {
+            id: Install::id_for(&exe),
+            build_id: "larpcity".into(),
+            exe: exe.clone(),
+            label: "my-larp (LarpCity)".into(),
+            origin: Origin::Manual,
+            mods_dir: None,
+            version: None,
+        });
+        config
+            .save(&DataDirs::new(home.clone()).config_file())
+            .unwrap();
+
+        let s =
+            Session::open_at(home, Arc::new(Net::new().unwrap()), Arc::new(SystemProbe)).unwrap();
+        let i = s.install(None).unwrap();
+        assert_eq!(
+            (i.id.as_str(), i.build_id.as_str()),
+            (id.as_str(), "larp-more-better")
+        );
+        assert_eq!(i.label, "my-larp (larp-more-better)");
+        let builds = s.builds_offline();
+        assert_eq!(
+            s.play_target(s.target(&builds, None).unwrap()),
+            Some(root.join("larp-launcher.exe"))
+        );
+    }
+
+    #[test]
+    fn play_opens_americas_launcher_only_for_its_own_builds() {
+        let t = tempfile::tempdir().unwrap();
+        let exe = t.path().join("darner.exe");
+        fs::write(&exe, b"x").unwrap();
+        let mut s = Session::open_at(
+            t.path().join("home"),
+            Arc::new(Net::new().unwrap()),
+            Arc::new(SystemProbe),
+        )
+        .unwrap();
+        let builds = s.builds_offline();
+        let d = detect::identify(&exe, &builds).unwrap();
+        s.add_detected(&d, Origin::Manual, None, None);
+        assert_eq!(s.play_target(s.target(&builds, None).unwrap()), None);
+        s.add_detected(&d, Origin::AmericasLauncher, None, None);
+        assert_eq!(
+            s.play_target(s.target(&builds, None).unwrap()),
+            crate::americas::launcher_exe()
+        );
     }
 }

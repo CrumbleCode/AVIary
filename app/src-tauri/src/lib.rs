@@ -323,8 +323,7 @@ async fn installed(app: AppState<'_>) -> Res<Option<Installed>> {
             build_id: t.build.id.clone(),
             build_name: t.build.name.clone(),
             mods_dir: t.roots().mods,
-            can_play: s.engine.play_target(t).is_some()
-                || aviary_core::americas::launcher_exe().is_some(),
+            can_play: s.play_target(t).is_some(),
         }))
     })
     .await
@@ -728,7 +727,8 @@ async fn fix(handle: AppHandle, app: AppState<'_>, key: String) -> Res<Report> {
     .await
 }
 
-/// Starts the game: the build's own launcher, else Americas Launcher. `false` when neither is known.
+/// Starts the game: the build's own launcher, or Americas Launcher for a build it set up. `false` when
+/// neither is known.
 #[tauri::command]
 async fn play(handle: AppHandle, app: AppState<'_>) -> Res<bool> {
     let app = app.inner().clone();
@@ -737,9 +737,7 @@ async fn play(handle: AppHandle, app: AppState<'_>) -> Res<bool> {
         let builds = s.builds_offline();
         let t = s.target(&builds, None)?;
         s.engine.guard(t).map_err(UiError::from)?;
-        Ok(s.engine
-            .play_target(t)
-            .or_else(aviary_core::americas::launcher_exe))
+        Ok(s.play_target(t))
     })
     .await?;
     match target {

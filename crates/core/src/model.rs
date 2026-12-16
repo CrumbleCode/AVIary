@@ -60,6 +60,17 @@ pub struct DetectHints {
     pub files_near_exe: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+    /// A text file that names the fork.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker: Option<Marker>,
+}
+
+/// A text file of the build whose first lines contain `text` (case-insensitive).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Marker {
+    /// Tokens: `{exe}`, `{root}`.
+    pub path: String,
+    pub text: String,
 }
 
 /// Localised text: `{ "en": "...", "nl": "..." }`. English is required.
