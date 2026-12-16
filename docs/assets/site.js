@@ -68,7 +68,18 @@
   var IMG_HOSTS = ['https://raw.githubusercontent.com/', 'https://user-images.githubusercontent.com/'];
   var mods = [], byId = {}, buildNames = {}, cat = '', PER_PAGE = 12, page = 0;
 
-  function latest(m) { return (m.versions || []).filter(function (v) { return v.available !== false; })[0] || (m.versions || [])[0] || {}; }
+  // The highest version, as the app picks it: numbers count as numbers, 1.0.0-beta comes before 1.0.0.
+  function compareVersions(a, b) {
+    var split = function (s) { return String(s).replace(/^v/, '').split('+')[0]; };
+    a = split(a); b = split(b);
+    var num = /^\d+\.\d+\.\d+(?=-|$)/, x = num.exec(a), y = num.exec(b);
+    if (x && y && x[0] === y[0] && a !== b) { if (a === x[0]) return 1; if (b === y[0]) return -1; }
+    return a.localeCompare(b, 'en', { numeric: true });
+  }
+  function latest(m) {
+    var all = m.versions || [], ok = all.filter(function (v) { return v.available !== false; });
+    return (ok.length ? ok : all).slice().sort(function (a, b) { return compareVersions(b.version, a.version) || String(b.released).localeCompare(String(a.released)); })[0] || {};
+  }
   function images(m) { return (m.images || []).filter(function (u) { return IMG_HOSTS.some(function (h) { return u.indexOf(h) === 0; }); }); }
   function en(t) { return (t && (t.en || t[Object.keys(t)[0]])) || ''; }
   function score(m) { return (m.downloads || 0) + 15 * (m.stars || 0); }
@@ -106,13 +117,22 @@
   }
   function openLink(m, cls, text) { var a = el('a', cls, text || 'Open in aVIary'); a.href = 'open/?mod=' + encodeURIComponent(m.id); return a; }
 
+  // A real link to the mod's own page; a plain click shows the same in a dialog.
+  function modLink(m, cls, text) {
+    var a = el('a', cls, text); a.href = 'mods/' + encodeURIComponent(m.id) + '/';
+    a.addEventListener('click', function (e) {
+      if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault(); showMod(m.id);
+    });
+    return a;
+  }
+
   function card(m) {
     var li = el('li'), c = el('article', 'card'), v = latest(m);
-    var open = el('button', 'card-open'); open.type = 'button'; open.setAttribute('aria-label', 'About ' + m.name);
+    var open = modLink(m, 'card-open'); open.setAttribute('aria-label', 'About ' + m.name);
     open.appendChild(picture(m, 'card-img'));
-    open.addEventListener('click', function () { showMod(m.id); });
     var body = el('div', 'card-body');
-    var t = el('button', 'card-title', m.name); t.type = 'button'; t.addEventListener('click', function () { showMod(m.id); });
+    var t = modLink(m, 'card-title', m.name);
     body.appendChild(t);
     body.appendChild(el('span', 'by', 'by ' + (m.author || '?') + (v.version ? ' · ' + v.version : '') + (m.kind === 'framework' ? ' · framework' : '')));
     body.appendChild(el('p', 'sum', en(m.summary)));
@@ -138,7 +158,7 @@
     b.appendChild(badges(m, 3));
     var row = el('div', 'actions');
     row.appendChild(openLink(m, 'btn btn-acc', 'Install'));
-    var view = el('button', 'btn btn-ghost', 'View →'); view.type = 'button'; view.addEventListener('click', function () { showMod(m.id); });
+    var view = modLink(m, 'btn btn-ghost', 'View →');
     row.appendChild(view); b.appendChild(row); box.appendChild(b);
   }
 
