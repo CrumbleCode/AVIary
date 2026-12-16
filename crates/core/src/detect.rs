@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::build_root;
 use crate::model::BuildDef;
+use crate::paths::expand_build_template;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Detected {
@@ -106,13 +107,26 @@ pub fn scan(
 /// Recognises a file as a build exe.
 pub fn identify(path: &Path, builds: &[BuildDef]) -> Option<Detected> {
     let name = path.file_name()?.to_string_lossy().to_lowercase();
-    let build = builds
+    let mut same_exe = builds
         .iter()
-        .find(|b| b.exe.iter().any(|e| e.eq_ignore_ascii_case(&name)))?;
+        .filter(|b| b.exe.iter().any(|e| e.eq_ignore_ascii_case(&name)))
+        .peekable();
+    same_exe.peek()?;
     if !path.is_file() {
         return None;
     }
     let exe_dir = path.parent()?;
+    // Forks share an exe name: a build whose hints match wins over one without hints.
+    let mut plain = None;
+    let mut hinted = None;
+    for b in same_exe {
+        match hints_match(b, exe_dir) {
+            Some(true) => hinted = hinted.or(Some(b)),
+            Some(false) => {}
+            None => plain = plain.or(Some(b)),
+        }
+    }
+    let build = hinted.or(plain)?;
     Some(Detected {
         build_id: build.id.clone(),
         build_name: build.name.clone(),
@@ -120,6 +134,32 @@ pub fn identify(path: &Path, builds: &[BuildDef]) -> Option<Detected> {
         label: label_for(path, build),
         has_mods_dir: exe_dir.join("mods").is_dir(),
     })
+}
+
+/// Whether the build's hints fit this folder; `None` when it has none.
+fn hints_match(build: &BuildDef, exe_dir: &Path) -> Option<bool> {
+    let h = build.detect.as_ref()?;
+    if h.files_near_exe.is_empty() && h.marker.is_none() {
+        return None;
+    }
+    let files = h.files_near_exe.iter().all(|f| exe_dir.join(f).is_file());
+    let marker = h.marker.as_ref().is_none_or(|m| {
+        let path = expand_build_template(&m.path, exe_dir, &build_root(exe_dir));
+        file_start(&path).is_some_and(|s| s.contains(&m.text.to_lowercase()))
+    });
+    Some(files && marker)
+}
+
+/// The first 512 bytes of a text file, in lower case.
+fn file_start(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(512)
+        .read_to_end(&mut buf)
+        .ok()?;
+    Some(String::from_utf8_lossy(&buf).to_lowercase())
 }
 
 /// "LarpCeption (LarpCity)", or just "VODKA" when the folder is named after the build.
@@ -254,6 +294,28 @@ mod tests {
         );
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].build_id, "larpcity");
+    }
+
+    #[test]
+    fn tells_forks_with_the_same_exe_apart() {
+        let t = tempfile::tempdir().unwrap();
+        let id = |name: &str, build_txt: Option<&str>| {
+            let r = t.path().join(name);
+            fs::create_dir_all(r.join("bin")).unwrap();
+            fs::write(r.join("bin/larp.exe"), b"x").unwrap();
+            if let Some(b) = build_txt {
+                fs::write(r.join("BUILD.txt"), b).unwrap();
+            }
+            identify(&r.join("bin/larp.exe"), &builds()).unwrap()
+        };
+        let lmb = id(
+            "renamed",
+            Some("larp-more-better v0.6.2 for Windows x64\r\nversion=v0.6.2"),
+        );
+        assert_eq!(lmb.build_id, "larp-more-better");
+        assert_eq!(lmb.label, "renamed (larp-more-better)");
+        assert_eq!(id("other", Some("larp v1.2.3")).build_id, "larpcity");
+        assert_eq!(id("bare", None).build_id, "larpcity");
     }
 
     #[test]

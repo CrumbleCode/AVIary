@@ -409,7 +409,7 @@ pub fn pick_asset<'a>(assets: &'a [GhAsset], preferred_build: Option<&str>) -> O
     if let Some(b) = preferred_build {
         let b = b.to_lowercase();
         let alias = match b.as_str() {
-            "larpcity" => "larp",
+            "larpcity" | "larp-more-better" => "larp",
             other => other,
         };
         if let Some(a) = zips.iter().find(|a| a.name.to_lowercase().contains(alias)) {

@@ -53,6 +53,15 @@ pub struct AlImport {
     pub candidates: Vec<AlCandidate>,
 }
 
+impl AlImport {
+    /// Whether Americas Launcher set up this exe.
+    pub fn has_exe(&self, exe: &Path) -> bool {
+        self.candidates
+            .iter()
+            .any(|c| c.exe.as_os_str().eq_ignore_ascii_case(exe.as_os_str()))
+    }
+}
+
 pub fn launcher_home() -> PathBuf {
     local_app_data().join("AmericasLauncher")
 }
