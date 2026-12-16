@@ -7,7 +7,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "scripts/build-site.mjs", ".github/workflows/pages.yml"]
+    paths: ["docs/**", "scripts/build-site.mjs", "scripts/indexnow.mjs", ".github/workflows/pages.yml"]
   schedule:
     - cron: "40 5 * * *"
   workflow_dispatch:
@@ -41,3 +41,6 @@ jobs:
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Tell search engines
+        continue-on-error: true
+        run: node scripts/indexnow.mjs _site ${{ github.event_name == 'push' && '--all' || '' }}

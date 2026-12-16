@@ -1,8 +1,10 @@
 # aVIary
 
-> aVIary is a free, open-source (MIT) mod manager for GTA VI on PC, for Windows 10 and 11. It installs mods from a reviewed, signed list, turns them on and off, and removes them cleanly. It works with the LarpCity, VODKA, Darner, VIctory and Clancy builds. It is a community project and is not affiliated with Rockstar Games or Take-Two Interactive. It contains no game files.
+> aVIary is a free, open-source (MIT) mod manager for GTA 6 (GTA VI) on PC, for Windows 10 and 11. It installs mods from a reviewed, signed list, turns them on and off, and removes them cleanly. It works with the LarpCity, VODKA, Darner, VIctory and Clancy builds. It is a community project and is not affiliated with Rockstar Games or Take-Two Interactive. It contains no game files.
 
 - Website: https://aviary.at/
+- All mods, one page each: https://aviary.at/mods/
+- Guide, how to install GTA 6 mods on PC: https://aviary.at/guide/
 - Download (Windows installer): https://github.com/CrumbleCode/aVIary/releases/latest
 - Source code: https://github.com/CrumbleCode/aVIary
 - Mod list (registry): https://github.com/CrumbleCode/aVIary-registry

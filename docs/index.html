@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: https://raw.githubusercontent.com; connect-src https://raw.githubusercontent.com https://api.github.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>aVIary - mod manager for GTA VI on PC</title>
-<meta name="description" content="Free, open-source mod manager for GTA VI on PC. Installs mods from a reviewed list, turns them on and off, and removes them cleanly. Works with LarpCity, VODKA, Darner, VIctory and Clancy.">
+<title>aVIary - GTA 6 mod manager for PC (GTA VI)</title>
+<meta name="description" content="Free, open-source mod manager for GTA 6 (GTA VI) on PC. Installs mods from a reviewed list, turns them on and off, and removes them cleanly. Works with LarpCity, VODKA, Darner, VIctory and Clancy.">
 <link rel="canonical" href="https://aviary.at/">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="aVIary">
 <meta property="og:url" content="https://aviary.at/">
-<meta property="og:title" content="aVIary - mod manager for GTA VI on PC">
+<meta property="og:title" content="aVIary - GTA 6 mod manager for PC (GTA VI)">
 <meta property="og:description" content="Installs mods from a reviewed list, turns them on and off, and removes them cleanly. Free and open source.">
 <meta property="og:image" content="https://aviary.at/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -25,7 +25,8 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "aVIary",
-  "description": "Free, open-source mod manager for GTA VI on PC. Installs mods from a reviewed list, turns them on and off, and removes them cleanly. Works with LarpCity, VODKA, Darner, VIctory and Clancy.",
+  "alternateName": ["aVIary mod manager", "aVIary GTA 6 mod manager"],
+  "description": "Free, open-source mod manager for GTA 6 (GTA VI) on PC. Installs mods from a reviewed list, turns them on and off, and removes them cleanly. Works with LarpCity, VODKA, Darner, VIctory and Clancy.",
   "url": "https://aviary.at/",
   "applicationCategory": "UtilitiesApplication",
   "applicationSubCategory": "Mod manager",
@@ -40,6 +41,9 @@
   "sameAs": ["https://github.com/CrumbleCode/aVIary"]
 }
 </script>
+<script type="application/ld+json">
+{ "@context": "https://schema.org", "@type": "WebSite", "name": "aVIary", "alternateName": ["aVIary mod manager", "aviary.at"], "url": "https://aviary.at/" }
+</script>
 <meta name="theme-color" content="#0A0C11">
 <link rel="icon" href="img/mark.png">
 <link rel="stylesheet" href="assets/site.css">
@@ -52,7 +56,8 @@
   <span class="bar-ver mono" id="barVersion"></span>
   <nav class="bar-links" aria-label="Page">
     <a href="#download">Download</a>
-    <a href="#mods">Mods</a>
+    <a href="mods/">Mods</a>
+    <a href="guide/">Guide</a>
     <a href="#modders">Add your mod</a>
     <a href="#faq">FAQ</a>
     <a href="#changelog">Changelog</a>
@@ -77,7 +82,7 @@
 
 <section class="intro" id="download">
   <img class="wordmark" src="img/wordmark.png" alt="aVIary" width="240" height="80">
-  <h1 class="tagline">aVIary is a mod manager for GTA VI on PC. Works with LarpCity, VODKA, Darner, VIctory and Clancy.</h1>
+  <h1 class="tagline">aVIary is a free mod manager for GTA 6 (GTA VI) on PC. Works with LarpCity, VODKA, Darner, VIctory and Clancy.</h1>
   <p>Pick a mod from the list and click Install. aVIary puts the files in your build's mods folder, installs the framework the mod needs (ViceHook, VISE and so on) and keeps track of every file. Uninstalling removes all of it, and you can also just turn a mod off for a while.</p>
 
   <div class="dl">
@@ -87,7 +92,7 @@
     </a>
     <p class="dl-meta mono" id="dlMeta">Windows 10/11, 64-bit · installer</p>
   </div>
-  <p class="small muted">Free, MIT licensed, no account. Older versions are on the <a href="https://github.com/CrumbleCode/aVIary/releases">releases page</a>. Once installed, the app updates itself.</p>
+  <p class="small muted">Free, MIT licensed, no account. Older versions are on the <a href="https://github.com/CrumbleCode/aVIary/releases">releases page</a>. Once installed, the app updates itself. New to modding? Read <a href="guide/">how to install GTA 6 mods on PC</a>.</p>
 </section>
 
 <section id="mods">
@@ -108,6 +113,7 @@
   <ul class="grid" id="modGrid"><!-- mods --><li class="muted">Loading the list…</li><!-- /mods --></ul>
   <nav class="pager" id="pager" aria-label="Pages of the mod list" hidden></nav>
   <p class="small muted" id="listMeta"></p>
+  <p class="small"><a href="mods/">All GTA 6 mods on one page</a></p>
 </section>
 
 <section id="features">

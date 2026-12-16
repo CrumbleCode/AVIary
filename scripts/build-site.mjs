@@ -1,6 +1,7 @@
 // Builds the website for GitHub Pages: copies docs/ to the output folder and fills in
 // the mod cards and the changelog as plain HTML, so search engines and AI crawlers that
-// don't run JavaScript still see them. Also writes sitemap.xml and the mod list in llms.txt.
+// don't run JavaScript still see them. Writes a page per mod (mods/<id>/), the list of all
+// mods (mods/), sitemap.xml and the mod list in llms.txt.
 // Usage: node scripts/build-site.mjs <out-dir>     (GITHUB_TOKEN is used if set)
 import fs from 'node:fs'
 import path from 'node:path'
@@ -34,7 +35,21 @@ const idx = await getJson(INDEX)
 const buildNames = Object.fromEntries((idx.builds || []).map((b) => [b.id, b.name]))
 const score = (m) => (m.downloads || 0) + 15 * (m.stars || 0)
 const mods = [...(idx.mods || [])].sort((a, b) => score(b) - score(a))
-const latest = (m) => (m.versions || []).find((v) => v.available !== false) || (m.versions || [])[0] || {}
+// The highest version, as the app picks it (see compareVersions in docs/assets/site.js).
+const compareVersions = (a, b) => {
+  ;[a, b] = [a, b].map((s) => String(s).replace(/^v/, '').split('+')[0])
+  const [x, y] = [a, b].map((s) => /^\d+\.\d+\.\d+(?=-|$)/.exec(s)?.[0])
+  if (x && x === y && a !== b) {
+    if (a === x) return 1
+    if (b === y) return -1
+  }
+  return a.localeCompare(b, 'en', { numeric: true })
+}
+const latest = (m) => {
+  const all = m.versions || []
+  const ok = all.filter((v) => v.available !== false)
+  return [...(ok.length ? ok : all)].sort((a, b) => compareVersions(b.version, a.version) || String(b.released).localeCompare(String(a.released)))[0] || {}
+}
 
 const IMG_HOSTS = ['https://raw.githubusercontent.com/', 'https://user-images.githubusercontent.com/']
 const pic = (m) => (m.images || []).find((u) => IMG_HOSTS.some((h) => u.startsWith(h)))
@@ -52,9 +67,9 @@ const glyph = (m) => `<div class="art" aria-hidden="true"><div class="art-grid">
 const rows = mods.slice(0, 12).map((m) => {
   const v = latest(m)
   const img = pic(m)
-  return `<li><article class="card"><a class="card-open" href="#mod=${encodeURIComponent(m.id)}">` +
+  return `<li><article class="card"><a class="card-open" href="mods/${encodeURIComponent(m.id)}/" aria-label="About ${esc(m.name)}">` +
     (img ? `<img class="card-img" src="${esc(img)}" alt="" loading="lazy">` : glyph(m)) + '</a>' +
-    `<div class="card-body"><a class="card-title" href="${esc(m.homepage || '#')}">${esc(m.name)}</a>` +
+    `<div class="card-body"><a class="card-title" href="mods/${encodeURIComponent(m.id)}/">${esc(m.name)}</a>` +
     `<span class="by">by ${esc(m.author || '?')}${v.version ? ' · ' + esc(v.version) : ''}</span>` +
     `<p class="sum">${esc(m.summary?.en || '')}</p>${badges(m, 2)}</div>` +
     `<div class="card-foot"><span class="stat"></span><a class="btn btn-acc sm" href="open/?mod=${encodeURIComponent(m.id)}">Install</a></div></article></li>`
@@ -64,7 +79,7 @@ const feat = top.length ? top[Math.floor(Date.now() / 864e5) % top.length] : nul
 const featuredHtml = feat
   ? `<div class="feature-art"><img src="${esc(pic(feat))}" alt=""></div><div class="feature-body"><span class="eyebrow">Featured</span>` +
     `<h3>${esc(feat.name)}</h3><p>${esc(feat.summary?.en || '')}</p>${badges(feat, 3)}` +
-    `<div class="actions"><a class="btn btn-acc" href="open/?mod=${encodeURIComponent(feat.id)}">Install</a><a class="btn btn-ghost" href="${esc(feat.homepage || '#')}">View →</a></div></div>`
+    `<div class="actions"><a class="btn btn-acc" href="open/?mod=${encodeURIComponent(feat.id)}">Install</a><a class="btn btn-ghost" href="mods/${encodeURIComponent(feat.id)}/">View →</a></div></div>`
   : ''
 
 let releasesHtml = ''
@@ -96,8 +111,10 @@ html = html.replace('<span class="count mono" id="modCount"></span>', `<span cla
 fs.writeFileSync(file, html)
 
 const today = new Date().toISOString().slice(0, 10)
+const urls = [[SITE, today], [SITE + 'mods/', today], [SITE + 'guide/', null], ...writeModPages()]
 fs.writeFileSync(path.join(out, 'sitemap.xml'),
-  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${SITE}</loc><lastmod>${today}</lastmod></url>\n</urlset>\n`)
+  '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+  urls.map(([loc, mod]) => `  <url><loc>${esc(loc)}</loc>${mod ? `<lastmod>${mod}</lastmod>` : ''}</url>\n`).join('') + '</urlset>\n')
 
 const llms = path.join(out, 'llms.txt')
 const list = mods.map((m) => {
@@ -106,5 +123,112 @@ const list = mods.map((m) => {
   return `- [${m.name}](${m.homepage}) by ${m.author}${m.kind === 'framework' ? ' (framework)' : ''}: ${m.summary?.en || ''}${builds ? ` Builds: ${builds}.` : ''}`
 }).join('\n')
 fs.writeFileSync(llms, fs.readFileSync(llms, 'utf8').replace('<!-- mods -->', `${mods.length} mods as of ${today}:\n\n${list}`))
+
+// ---- a page per mod and the list of all mods ----
+function writeModPages() {
+  const CATS = { gameplay: 'Gameplay', characters: 'Characters', vehicles: 'Vehicles', music: 'Music & radio', camera: 'Camera', coop: 'Co-op', menus: 'Trainers', tools: 'Tools' }
+  const byId = Object.fromEntries(mods.map((m) => [m.id, m]))
+  const template = fs.readFileSync(path.join(out, 'guide', 'index.html'), 'utf8')
+  const bar = /<header class="bar">[\s\S]*?<\/header>/.exec(template)[0]
+  const foot = /<footer class="foot">[\s\S]*?<\/footer>/.exec(template)[0]
+  const csp = /<meta http-equiv="Content-Security-Policy"[^>]*>/.exec(template)[0]
+  const clean = (s) => String(s || '')
+    .replace(/<!--[\s\S]*?-->|<[^>\n]+>/g, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/```[\s\S]*?(```|$)/g, '').replace(/\*\*|__|`/g, '').replace(/^#+\s*/gm, '').replace(/^\s*[-*]\s+/gm, '• ').replace(/\n{3,}/g, '\n\n').trim()
+  const cut = (s, n) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s)
+  const paras = (s) => clean(s).split(/\n\n+/).filter(Boolean).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n')
+  const ld = (o) => `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', ...o }).replace(/</g, '\\u003c')}</script>`
+  // up: the way back to the site root, e.g. '../../'.
+  const page = ({ url, up, title, description, image, head = '', body }) => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+${csp}
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${esc(url)}">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="aVIary">
+<meta property="og:url" content="${esc(url)}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:image" content="${esc(image || SITE + 'img/og.png')}">
+<meta name="twitter:card" content="summary_large_image">
+${head}
+<meta name="theme-color" content="#0A0C11">
+<link rel="icon" href="${up}img/mark.png">
+<link rel="stylesheet" href="${up}assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+${bar.replaceAll('href="../', `href="${up}`).replaceAll('src="../', `src="${up}`)}
+<main id="main" class="page">
+${body}
+</main>
+${foot}
+</body>
+</html>
+`
+  const write = (dir, html) => {
+    fs.mkdirSync(path.join(out, dir), { recursive: true })
+    fs.writeFileSync(path.join(out, dir, 'index.html'), html)
+  }
+  const kindName = (m) => (m.kind === 'framework' ? 'mod framework' : 'mod')
+  const item = (m, base) => `<li><a href="${base}${encodeURIComponent(m.id)}/">${esc(m.name)}</a> <span class="by">by ${esc(m.author || '?')}</span><br>${esc(m.summary?.en || '')}</li>`
+  const result = []
+  for (const m of mods) {
+    const v = latest(m)
+    const url = `${SITE}mods/${encodeURIComponent(m.id)}/`
+    const pics = (m.images || []).filter((u) => IMG_HOSTS.some((h) => u.startsWith(h)))
+    const builds = Object.keys(v.builds || {}).map((b) => buildNames[b] || b).join(', ')
+    const link = (id) => (byId[id] ? `<a href="../${encodeURIComponent(id)}/">${esc(byId[id].name)}</a>` : esc(id))
+    const needs = (m.requires || []).map((r) => link(r.id) + (r.min ? ` ${esc(r.min)} or newer` : '')).join(', ')
+    const rows = [
+      ['Version', esc(v.version)], ['Released', v.released ? esc(date(v.released)) : ''], ['Builds', esc(builds)], ['Needs', needs],
+      ["Can't run with", (m.conflicts || []).map(link).join(', ')], ['Keys', esc((m.claims?.hotkeys || []).join(', '))],
+      ['Category', esc((m.category || []).map((c) => CATS[c] || c).join(', '))], ['License', esc(m.license)],
+    ].filter(([, x]) => x).map(([k, x]) => `<dt>${k}</dt><dd>${x}</dd>`).join('')
+    const log = cut(clean(v.changelog?.en), 900)
+    const related = mods.filter((o) => o !== m && (o.category || []).some((c) => (m.category || []).includes(c))).slice(0, 5)
+    const body = `<p class="crumbs small"><a href="../../">aVIary</a> / <a href="../">GTA 6 mods</a> / ${esc(m.name)}</p>
+<h1>${esc(m.name)}</h1>
+<p class="by">GTA 6 ${kindName(m)} for PC by ${esc(m.author || '?')}</p>
+${badges(m)}
+<p class="lead">${esc(m.summary?.en || '')}</p>
+<p class="actions"><a class="btn btn-acc" href="../../open/?mod=${encodeURIComponent(m.id)}" rel="nofollow">Install with aVIary</a> <a class="btn btn-ghost" href="${esc(m.homepage || '#')}">Source on GitHub</a></p>
+${pics.length ? `<div class="pics">${pics.map((p, i) => `<img src="${esc(p)}" alt="${esc(m.name)}, screenshot ${i + 1}"${i ? ' loading="lazy"' : ''}>`).join('')}</div>` : ''}
+${m.description?.en ? `<h2>About</h2>\n${paras(m.description.en)}` : ''}
+${m.how_to_use?.en ? `<h2>How to use ${esc(m.name)}</h2>\n${paras(m.how_to_use.en)}` : ''}
+<h2>Details</h2>
+<dl class="facts">${rows}</dl>
+${log ? `<h2>New in ${esc(v.version)}</h2>\n${paras(log)}` : ''}
+<h2>How to install</h2>
+<p>Get <a href="../../">aVIary</a>, open ${esc(m.name)} and click Install.${needs ? ` It also installs what the mod needs: ${needs}.` : ''} To do it by hand, follow the author's instructions on <a href="${esc(m.homepage || '#')}">GitHub</a>. More in the <a href="../../guide/">guide</a>.</p>
+${related.length ? `<h2>Similar mods</h2>\n<ul class="list">${related.map((o) => item(o, '../')).join('\n')}</ul>` : ''}`
+    write(`mods/${m.id}`, page({
+      url, up: '../../', image: pics[0], title: `${m.name} - GTA 6 ${kindName(m)} for PC | aVIary`,
+      description: cut(`${m.summary?.en || m.name} ${clean(m.description?.en)}`.replace(/\s+/g, ' ').trim(), 155),
+      head: ld({ '@type': 'BreadcrumbList', itemListElement: [['aVIary', SITE], ['GTA 6 mods', SITE + 'mods/'], [m.name, url]].map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: u })) }),
+      body,
+    }))
+    result.push([url, v.released || null])
+  }
+  const groups = Object.entries(CATS).map(([c, name]) => [c, name, mods.filter((m) => m.category?.[0] === c)]).filter(([, , l]) => l.length)
+  const rest = mods.filter((m) => !CATS[m.category?.[0]])
+  if (rest.length) groups.push(['other', 'Other', rest])
+  write('mods', page({
+    url: SITE + 'mods/', up: '../', title: `GTA 6 mods for PC: all ${mods.length} mods | aVIary`,
+    description: `${mods.length} free, open-source GTA 6 (GTA VI) mods for PC: gameplay, characters, vehicles, radio, co-op, trainers and tools. Checked by a person, installed with one click.`,
+    body: `<p class="crumbs small"><a href="../">aVIary</a> / GTA 6 mods</p>
+<h1>GTA 6 mods for PC</h1>
+<p>All ${mods.length} mods in aVIary's list, most popular first. The source of every mod is public on GitHub, and a person looked at it before it went in. <a href="../#mods">Search and filter</a> them on the front page, or read <a href="../guide/">how to install GTA 6 mods</a>.</p>
+<p>${groups.map(([c, name, l]) => `<a href="#${c}">${esc(name)}</a> (${l.length})`).join(' · ')}</p>
+${groups.map(([c, name, l]) => `<h2 id="${c}">${esc(name)}</h2>\n<ul class="list">${l.map((m) => item(m, '')).join('\n')}</ul>`).join('\n')}`,
+  }))
+  return result
+}
 
 console.log(`site built: ${mods.length} mods, ${releasesHtml ? 'changelog included' : 'no changelog'}`)
