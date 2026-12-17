@@ -596,6 +596,15 @@ fn by_folder(files: &[String]) -> String {
     out.join(", ")
 }
 
+/// Whether pre-releases count as new versions of a mod: yes when the listed version is one itself.
+/// Many authors mark every release as a pre-release without saying so in the version ("1.2.0"), so
+/// GitHub's own mark counts too. A mod listed with a stable release only gets stable ones.
+fn takes_prereleases(base: &ModVersion, releases: &[GhRelease]) -> bool {
+    base.version.contains('-')
+        || tag_of(&base.asset.url)
+            .is_some_and(|t| releases.iter().any(|r| r.prerelease && r.tag_name == t))
+}
+
 /// See `Cmd::Versions`.
 fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
     let reg = load_registry(dir)?;
@@ -648,7 +657,7 @@ fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
             );
             continue;
         }
-        let base_pre = base.version.contains('-');
+        let base_pre = takes_prereleases(&base, &releases);
         let base_name = base
             .asset
             .url
@@ -724,10 +733,15 @@ fn versions_cmd(dir: &Path, only: Option<&str>, max: usize) -> Res<()> {
                 }
             };
             let file = tmp.join(format!("{}-{ver}", m.id));
-            if http
-                .download(&url, &[], &file, archive::MAX_ARCHIVE_BYTES, &|_, _| {})
-                .is_err()
-            {
+            let get = || http.download(&url, &[], &file, archive::MAX_ARCHIVE_BYTES, &|_, _| {});
+            if let Err(e) = get().or_else(|_| get()) {
+                // Never silent: a missed release would otherwise look like no release.
+                let what = if newer {
+                    "new release needs a curator"
+                } else {
+                    "skipped"
+                };
+                println!("{} {ver}: {what} (the download failed twice: {e})", m.id);
                 continue;
             }
             let swap = |s: &str| s.replace(&base.version, &ver);
@@ -1674,6 +1688,33 @@ fn watch(dir: &Path, mark_gone: bool) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prereleases_count_when_the_listed_version_is_one() {
+        let releases: Vec<GhRelease> = serde_json::from_value(serde_json::json!([
+            {"tag_name": "v1.5.0", "prerelease": true, "draft": false, "assets": []},
+            {"tag_name": "v1.2.0", "prerelease": true, "draft": false, "assets": []},
+            {"tag_name": "v1.0.0", "prerelease": false, "draft": false, "assets": []},
+        ]))
+        .unwrap();
+        let listed = |v: &str| -> ModVersion {
+            serde_json::from_value(serde_json::json!({
+                "version": v,
+                "asset": {
+                    "url": format!("https://github.com/o/r/releases/download/v{v}/Mod.zip"),
+                    "sha256": "0".repeat(64),
+                    "size": 1
+                },
+                "install": [{"from": "a.asi", "to": "{mods}/"}]
+            }))
+            .unwrap()
+        };
+        assert!(takes_prereleases(&listed("1.2.0"), &releases));
+        assert!(!takes_prereleases(&listed("1.0.0"), &releases));
+        // Not among the releases read: only the version itself can tell.
+        assert!(!takes_prereleases(&listed("0.1.0"), &releases));
+        assert!(takes_prereleases(&listed("0.1.0-alpha"), &releases));
+    }
 
     #[test]
     fn tags_of_several_mods_in_one_repo_are_told_apart() {
