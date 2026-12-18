@@ -308,3 +308,5 @@ details p { color: var(--text-2); margin: 0 0 14px 18px; }
 .facts dd { margin: 0; }
 .card-open { color: inherit; text-decoration: none; }
 .card-open .art { display: grid; }
+.page h3 { font-size: 1.02rem; margin: 18px 0 6px; }
+.page code.hash { word-break: break-all; font-size: .82em; }
