@@ -178,6 +178,43 @@ ${foot}
   }
   const kindName = (m) => (m.kind === 'framework' ? 'mod framework' : 'mod')
   const item = (m, base) => `<li><a href="${base}${encodeURIComponent(m.id)}/">${esc(m.name)}</a> <span class="by">by ${esc(m.author || '?')}</span><br>${esc(m.summary?.en || '')}</li>`
+  // The steps to install a version by hand, written from its install rules, so the page
+  // answers "how do I install X" with the real file names and folders.
+  const buildsById = Object.fromEntries((idx.builds || []).map((b) => [b.id, b]))
+  const code = (s) => `<code>${esc(s)}</code>`
+  const exeOf = (b) => code(b.exe?.[0] || 'the game program')
+  const dirText = (b, dir) => dir === 'mods'
+    ? (b.mods_dirs?.[0] || '{exe}/mods').replace(/^\{exe\}\/(.*)$/, (_, d) => `${code(d)} beside ${exeOf(b)}`)
+      .replace(/^\{localappdata\}\/(.*)$/, (_, d) => code(`%LOCALAPPDATA%\\${d.replaceAll('/', '\\')}`))
+      .replace(/^\{root\}\/(.*)$/, (_, d) => `${code(d)} in the game folder`)
+    : `the folder with ${exeOf(b)}`
+  const releasePage = (m, v) => (v.asset?.url || '').replace(/\/releases\/download\/([^/]+)\/[^/]+$/, '/releases/tag/$1') || m.homepage || '#'
+  const manual = (m, v) => {
+    if (v.installer?.file) return `<p>Download ${code(v.asset?.url?.split('/').pop() || 'the release')} from the <a href="${esc(releasePage(m, v))}">author's GitHub release</a>, close the game and run ${code(v.installer.file.split('/').pop())}. It's the author's own installer.</p>`
+    const rules = (v.install || []).filter((r, i, all) => !all.slice(0, i).some((o) => o.from.endsWith('/**') && o.to === r.to.slice(0, o.to.length) && r.from.startsWith(o.from.slice(0, -2))))
+    if (!rules.length) return ''
+    const where = (to) => {
+      const [, base, sub] = /^\{(mods|exe)\}\/?(.*?)\/?$/.exec(to) || [null, null, to]
+      const name = base === 'mods' ? 'the mods folder' : base === 'exe' ? "the game program's folder" : code(to)
+      return sub ? `${code(sub)} in ${name}` : name
+    }
+    const what = (from) => (from.endsWith('/**') ? `everything in ${code(from.slice(0, -3) + '/')}`
+      : /^(.*\/)?\*(\.\w+)$/.test(from) ? from.replace(/^(.*\/)?\*(\.\w+)$/, (_, d, ext) => `the ${code(ext)} files${d ? ` in ${code(d)}` : ''}`) : code(from))
+    const zip = v.asset?.url?.split('/').pop()
+    const mb = v.asset?.size ? ` (${(v.asset.size / 1048576).toFixed(1)} MB)` : ''
+    const used = new Set(rules.map((r) => /^\{(mods|exe)\}/.exec(r.to)?.[1]).filter(Boolean))
+    const builds = Object.keys(v.builds || {}).map((id) => buildsById[id]).filter(Boolean)
+    const folders = builds.length && used.size
+      ? `<ul>${builds.map((b) => `<li>${esc(b.name)}: ${[...used].map((d) => (used.size > 1 ? `${d === 'mods' ? 'mods folder' : 'program folder'}: ` : '') + dirText(b, d)).join('; ')}</li>`).join('')}</ul>`
+      : ''
+    return `<ol class="list">
+<li>Download ${zip ? `${code(zip)}${mb}` : 'the release'} from the <a href="${esc(releasePage(m, v))}">author's GitHub release</a>.${v.asset?.sha256 ? ` Its SHA-256 should be <code class="hash">${esc(v.asset.sha256)}</code>.` : ''}</li>
+<li>Close the game.</li>
+<li>From the zip, copy:<ul>${rules.map((r) => `<li>${what(r.from)} to ${where(r.to)}</li>`).join('')}</ul></li>
+${folders ? `<li>${used.size > 1 ? 'Where those folders are' : used.has('mods') ? 'Where the mods folder is' : "Where the game program's folder is"}:${folders}</li>` : ''}
+<li>Start the game. To remove the mod, delete the same files.</li>
+</ol>`
+  }
   const result = []
   for (const m of mods) {
     const v = latest(m)
@@ -195,23 +232,35 @@ ${foot}
     const related = mods.filter((o) => o !== m && (o.category || []).some((c) => (m.category || []).includes(c))).slice(0, 5)
     const body = `<p class="crumbs small"><a href="../../">aVIary</a> / <a href="../">GTA 6 mods</a> / ${esc(m.name)}</p>
 <h1>${esc(m.name)}</h1>
-<p class="by">GTA 6 ${kindName(m)} for PC by ${esc(m.author || '?')}</p>
+<p class="by">GTA 6 (GTA VI) ${kindName(m)} for PC by ${esc(m.author || '?')}</p>
 ${badges(m)}
 <p class="lead">${esc(m.summary?.en || '')}</p>
 <p class="actions"><a class="btn btn-acc" href="../../open/?mod=${encodeURIComponent(m.id)}" rel="nofollow">Install with aVIary</a> <a class="btn btn-ghost" href="${esc(m.homepage || '#')}">Source on GitHub</a></p>
 ${pics.length ? `<div class="pics">${pics.map((p, i) => `<img src="${esc(p)}" alt="${esc(m.name)}, screenshot ${i + 1}"${i ? ' loading="lazy"' : ''}>`).join('')}</div>` : ''}
 ${m.description?.en ? `<h2>About</h2>\n${paras(m.description.en)}` : ''}
+<h2>How to install ${esc(m.name)} on GTA 6 PC</h2>
+<h3>With aVIary (one click)</h3>
+<ol class="list">
+<li><a href="../../#download">Download aVIary</a>, a free and open-source mod manager. It finds your game and the build you play on.</li>
+<li>Open ${esc(m.name)} in Discover, or use the <a href="../../open/?mod=${encodeURIComponent(m.id)}" rel="nofollow">install link</a>.</li>
+<li>Click Install. aVIary puts the files in the right folder for your build${needs ? ` and also installs what the mod needs: ${needs}` : ''}, and checks the download against the file that was reviewed. Uninstall takes the same files out again.</li>
+</ol>
+${manual(m, v) ? `<h3>By hand</h3>\n${needs ? `<p>Install ${needs} first.</p>\n` : ''}${manual(m, v)}` : `<p>To do it by hand, follow the author's instructions on <a href="${esc(m.homepage || '#')}">GitHub</a>.</p>`}
+<p class="small">More help, and what to do when the game crashes, in the <a href="../../guide/">guide</a>.</p>
 ${m.how_to_use?.en ? `<h2>How to use ${esc(m.name)}</h2>\n${paras(m.how_to_use.en)}` : ''}
 <h2>Details</h2>
 <dl class="facts">${rows}</dl>
 ${log ? `<h2>New in ${esc(v.version)}</h2>\n${paras(log)}` : ''}
-<h2>How to install</h2>
-<p>Get <a href="../../">aVIary</a>, open ${esc(m.name)} and click Install.${needs ? ` It also installs what the mod needs: ${needs}.` : ''} To do it by hand, follow the author's instructions on <a href="${esc(m.homepage || '#')}">GitHub</a>. More in the <a href="../../guide/">guide</a>.</p>
 ${related.length ? `<h2>Similar mods</h2>\n<ul class="list">${related.map((o) => item(o, '../')).join('\n')}</ul>` : ''}`
     write(`mods/${m.id}`, page({
-      url, up: '../../', image: pics[0], title: `${m.name} - GTA 6 ${kindName(m)} for PC | aVIary`,
-      description: cut(`${m.summary?.en || m.name} ${clean(m.description?.en)}`.replace(/\s+/g, ' ').trim(), 155),
-      head: ld({ '@type': 'BreadcrumbList', itemListElement: [['aVIary', SITE], ['GTA 6 mods', SITE + 'mods/'], [m.name, url]].map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: u })) }),
+      url, up: '../../', image: pics[0], title: `${m.name} for GTA 6 PC: download and install | aVIary`,
+      description: cut(`${m.summary?.en || m.name} How to install ${m.name} on GTA 6 PC: one click with aVIary, or by hand.`.replace(/\s+/g, ' ').trim(), 160),
+      head: ld({
+        '@type': 'SoftwareApplication', name: m.name, url, applicationCategory: 'GameApplication', applicationSubCategory: 'Game mod',
+        operatingSystem: 'Windows 10, Windows 11', softwareVersion: v.version, ...(v.released ? { datePublished: v.released } : {}),
+        ...(pics[0] ? { image: pics[0] } : {}), author: { '@type': 'Person', name: m.author || '?' }, ...(m.license ? { license: m.license } : {}),
+        description: m.summary?.en || '', offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, sameAs: m.homepage,
+      }) + ld({ '@type': 'BreadcrumbList', itemListElement: [['aVIary', SITE], ['GTA 6 mods', SITE + 'mods/'], [m.name, url]].map(([name, u], i) => ({ '@type': 'ListItem', position: i + 1, name, item: u })) }),
       body,
     }))
     result.push([url, v.released || null])
