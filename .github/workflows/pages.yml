@@ -40,7 +40,7 @@ jobs:
         with:
           path: _site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: Tell search engines
         continue-on-error: true
         run: node scripts/indexnow.mjs _site ${{ github.event_name == 'push' && '--all' || '' }}
